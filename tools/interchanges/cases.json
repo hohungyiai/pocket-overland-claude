@@ -1,0 +1,6 @@
+[
+  { "id": "I1", "x": 1680, "z": 1720, "r": 560, "name": "TPE and PIE with the Tampines Viaduct", "why": "viaduct beside a ground road; slip roads side by side at different heights; 5 weaves (shortest 202 m); most of the user's feedback", "rules": ["B3", "B6", "S1-S6", "H2", "H4", "J4", "L3"], "car": [1772.0, 1431.4] },
+  { "id": "I2", "x": -3355, "z": -1742, "r": 420, "name": "TPE and KPE (east part only)", "why": "cloverleaf with a flyover, tight loops, ramps with no room (worst 29%), 49 m weave; the east map's edge cuts its west side until phase 2 brings its own data", "rules": ["H4", "H5", "L1", "J4", "J5"], "car": [-3250, -1650] },
+  { "id": "I3", "x": -2940, "z": 2326, "r": 420, "name": "Bartley Road East", "why": "about 1.9 km side by side at different heights", "rules": ["B3", "B6", "S3", "S5"], "car": [-2940, 2326] },
+  { "id": "C1", "x": -171, "z": -6, "r": 260, "name": "TPE at Tampines Ave 10 (control)", "why": "a plain interchange that must stay clean whatever changes", "rules": ["all"], "car": [-171, -6] }
+]
