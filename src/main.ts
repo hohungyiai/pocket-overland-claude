@@ -241,6 +241,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   // ---- Fly: a free camera, and pins to mark faults (flycam.ts) ----
   // (On the test benches always; elsewhere once ?fly has been opened on
   // this phone, so the user can mark faults on the drive they play too.)
+  let carHeld = false;
   const flyArg = params.get('fly');
   const pinsArg = params.get('pins');
   let flyOn = flyArg !== null || pinsArg !== null || courseId === 'noses';
@@ -260,7 +261,18 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
         courseId,
         build: __BUILD_ID__,
         heightAt: (x, z) => course.heightAt(x, z),
-        onToggle: (on) => document.body.classList.toggle('flying', on),
+        onToggle: (on) => {
+          document.body.classList.toggle('flying', on);
+          // (The car is held where it was left, still, until its ground is
+          // built again after flying: the map is built round the camera
+          // while flying, and with the car's tiles gone it fell through
+          // the ground, 79.98,-1196.65 on the TPE. Reviewer, PR 91.)
+          if (on) {
+            carHeld = true;
+            car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+            car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+          }
+        },
       })
     : null;
   if (fly && courseId === 'noses')
@@ -349,6 +361,9 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   // Driving time since the last backup, this visit.
   let driveSecs = 0;
   const autosave = (label?: string, camp?: string) => {
+    // (Never on a test bench: saved there, the menu's Continue opened the
+    // bench in place of the user's own drive. Reviewer, PR 91.)
+    if (courseId === 'noses') return false;
     const p = car.mesh.position;
     Object.assign(journey, {
       course: courseId,
@@ -564,7 +579,6 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   let last = performance.now();
   car.sync();
   placeCamera(0, true);
-  const IDLE = { steer: 0, throttle: 0 };
   flyStart();
 
   // For the drive bot (tools/check/bot.js): `sim.fast` physics steps a frame,
@@ -622,9 +636,14 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     acc += dt;
     controls.update(dt);
     let steps = 0;
+    if (carHeld && !fly?.active) {
+      const c = car.body.translation();
+      if (!course.solidAt || [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([dx, dz]) => course.solidAt!(c.x + dx, c.z + dz))) carHeld = false;
+    }
+    // (Held, no physics at all: the car stays exactly where it was.)
+    if (carHeld) acc = 0;
     while (acc >= STEP && steps < 4) {
-      // (Flying, the car waits where it was left.)
-      car.update(STEP, fly?.active ? IDLE : controls.input);
+      car.update(STEP, controls.input);
       world.step();
       car.capture();
       acc -= STEP;

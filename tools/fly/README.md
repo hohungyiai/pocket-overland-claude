@@ -16,6 +16,9 @@ close, and mark faults where they are instead of sending screenshots.
 - Opening such a link (`?course=…&fly=1&pins=P1.…`) loads the pins and flies to
   the first.
 - `node tools/fly/pins.cjs '<link>' > spots.json` turns the pins into spots
-  for the reviewer's picture rig (the user's view of each, and one from above),
-  so a fix is shown from the user's own angle, before and after.
+  for the reviewer's picture rig (from where the user's camera stood, aimed at
+  the pin itself rather than the exact way they were looking; and one from
+  above), so a fix is shown from the user's own angle, before and after.
+- While flying, the car is held still with no physics, and stays held after
+  until its ground is built again; nothing is saved on a test bench.
 - `?fly=x,y,z,yaw,pitch` opens flying at a view.
