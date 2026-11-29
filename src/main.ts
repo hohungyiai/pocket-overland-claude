@@ -18,6 +18,7 @@ import { Fuel, CRAWL_SPEED, distText, onForecourt } from './fuel';
 import { SURFACES } from './courses/types';
 import { Stations } from './station';
 import { Garages, garagePanel, homePicker, garageById, type GarageSpot } from './garage';
+import { BenchView } from './benchview';
 import { FlyCam } from './flycam';
 import './style.css';
 
@@ -37,6 +38,11 @@ const COURSES = {
   // nose fix is proven on them in minutes. Not in the menu: ?course=noses.
   noses: ((scene, world, RAPIER, opts) =>
     buildPasirRisCourse(scene, world, RAPIER, { ...opts, map: 'maps/noses.json', name: 'Nose test bench', startAt: [1328.1, 569.2] })) as typeof buildPasirRisCourse,
+  // The interchange test bench (tools/interchanges): whole expressway
+  // interchanges cut from the redrawn map, to work out their construction
+  // and fly round them before the full map. Not in the menu: ?course=interchanges.
+  interchanges: ((scene, world, RAPIER, opts) =>
+    buildPasirRisCourse(scene, world, RAPIER, { ...opts, map: 'maps/interchanges.json', name: 'Interchange test bench', startAt: [1772.0, 1431.4] })) as typeof buildPasirRisCourse,
   eastcoast: buildEastCoastCourse,
   // The first off-road trail: Pulau Ubin, round Ketam Quarry.
   ubintrail: buildUbinTrailCourse,
@@ -244,7 +250,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   let carHeld = false;
   const flyArg = params.get('fly');
   const pinsArg = params.get('pins');
-  let flyOn = flyArg !== null || pinsArg !== null || courseId === 'noses';
+  let flyOn = flyArg !== null || pinsArg !== null || courseId === 'noses' || courseId === 'interchanges';
   try {
     if (flyArg === '0') localStorage.removeItem('po.fly');
     else if (flyArg !== null) localStorage.setItem('po.fly', '1');
@@ -278,6 +284,16 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   if (fly && courseId === 'noses')
     // (The bench's cases, to jump to.)
     import('../tools/noses/cases.json').then((m) => fly.setSpots((m.default as { id: string; kind: string; x: number; z: number }[]).map((c) => ({ id: c.id, label: c.kind, x: c.x, z: c.z }))));
+  // (The bench's view switches: trees, buildings, level colours, cut.)
+  let bench: BenchView | null = null;
+  if (courseId === 'interchanges')
+    import('../tools/interchanges/cases.json').then((m) => {
+      const cs = m.default as { x: number; z: number; r: number }[];
+      const box = { x0: Math.min(...cs.map((c) => c.x - c.r)), x1: Math.max(...cs.map((c) => c.x + c.r)), z0: Math.min(...cs.map((c) => c.z - c.r)), z1: Math.max(...cs.map((c) => c.z + c.r)) };
+      bench = new BenchView($('app'), course, renderer, box, () => camera.position);
+    });
+  if (fly && courseId === 'interchanges')
+    import('../tools/interchanges/cases.json').then((m) => fly.setSpots((m.default as { id: string; name: string; x: number; z: number }[]).map((c) => ({ id: c.id, label: c.name, x: c.x, z: c.z }))));
   const flyStart = () => {
     if (!fly) return;
     const v = (flyArg ?? '').split(',').map(Number);
@@ -363,7 +379,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   const autosave = (label?: string, camp?: string) => {
     // (Never on a test bench: saved there, the menu's Continue opened the
     // bench in place of the user's own drive. Reviewer, PR 91.)
-    if (courseId === 'noses') return false;
+    if (courseId === 'noses' || courseId === 'interchanges') return false;
     const p = car.mesh.position;
     Object.assign(journey, {
       course: courseId,
@@ -664,6 +680,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     car.sync(acc / STEP);
     if (fly?.active) fly.update(dt);
     else placeCamera(dt, false);
+    bench?.update();
 
     const p = car.mesh.position;
     placeSun(p);

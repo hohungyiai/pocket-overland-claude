@@ -99,4 +99,6 @@ export interface Course {
   /** Places where you can make camp (rest and save). */
   camps?: import('../camp').CampSpot[];
   sky: { background: number; fog: number; fogNear: number; fogFar: number };
+  /** For the test benches' view switches (benchview.ts): dry ground height, and the materials to hide or tint. */
+  benchView?: { baseAt(x: number, z: number): number; trees: THREE.Material[]; buildings: THREE.Material[]; roads: THREE.Material[] };
 }

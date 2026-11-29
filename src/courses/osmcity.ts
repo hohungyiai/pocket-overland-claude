@@ -13839,6 +13839,14 @@ export async function buildPasirRisCourse(
       jTop: (k: number, x: number, z: number) => jTop(k, x, z),
       stripTop, oneLine, edges, EP, ECUM, EHALF, elevated, isDeck, embank, hasProfile, deckY, jRel, baseAt, heightAt, paths, PHALF, roads, jointsOf, drape, PCUM, pathDeck };
   return {
+    // (For the test benches' view switches, benchview.ts: the dry ground's
+    // height, and the materials to hide or tint. Changes nothing built.)
+    benchView: {
+      baseAt,
+      trees: Object.values(kinds).flatMap((k) => (Array.isArray(k.mat) ? k.mat : [k.mat])),
+      buildings: [wallMat, roofMat],
+      roads: [...new Set<THREE.Material>(Object.values(MAT))],
+    },
     name: opts.name ?? 'Pasir Ris & Tampines',
     styles: true,
     camps,
