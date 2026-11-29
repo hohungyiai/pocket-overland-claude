@@ -1,0 +1,18 @@
+# A push to the branch `preview` rebuilds the site (pages.yml, run from
+# main: only main may deploy), which builds that branch into /preview/.
+name: Rebuild the preview copy
+
+on:
+  push:
+    branches: [preview]
+
+permissions:
+  actions: write
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

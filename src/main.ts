@@ -13,7 +13,7 @@ import { Controls } from './controls';
 import { PerfOverlay } from './perf';
 import { Weather } from './weather';
 import { Camps } from './camp';
-import { loadJourney, saveJourney, spotOf, checkStorage, storageWarning, backupPanel, restorePanel, describe, encodeCode, decodeCode, normalise, type Journey, type StorageHealth } from './save';
+import { PREVIEW, loadJourney, saveJourney, spotOf, checkStorage, storageWarning, backupPanel, restorePanel, describe, encodeCode, decodeCode, normalise, type Journey, type StorageHealth } from './save';
 import { Fuel, CRAWL_SPEED, distText, onForecourt } from './fuel';
 import { SURFACES } from './courses/types';
 import { Stations } from './station';
@@ -784,7 +784,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     fpsFrames++;
     fpsTime += dt;
     if (fpsTime > 1) {
-      hudFps.textContent = `${Math.round(fpsFrames / fpsTime)} fps · build ${__BUILD_ID__}`;
+      hudFps.textContent = `${PREVIEW ? 'PREVIEW · ' : ''}${Math.round(fpsFrames / fpsTime)} fps · build ${__BUILD_ID__}`;
       fpsFrames = 0;
       fpsTime = 0;
     }
@@ -817,6 +817,16 @@ const go = (id: CourseId) => {
   );
 };
 const chosen = params.get('course');
+// (The preview copy says so on its menu: see save.ts.)
+if (PREVIEW) {
+  document.title = 'Pocket Overland (preview)';
+  const h = document.querySelector('#menu h1');
+  if (h) h.textContent = 'Pocket Overland: preview';
+  const tag = document.createElement('div');
+  tag.className = 'preview-tag';
+  tag.textContent = `PREVIEW · build ${__BUILD_ID__}`;
+  $('app').append(tag);
+}
 const style: ArtStyle = params.get('style') === 'stylized' ? 'stylized' : 'detailed';
 const atParts = (params.get('at') ?? '').split(',').map(Number);
 const at =

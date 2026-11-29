@@ -25,6 +25,38 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The preview copy: the branch `preview` (the fix being worked on),
+      # built into the site's /preview/ so the user can look at it, fly over
+      # it and pin faults before it merges. Its save is kept apart (save.ts).
+      # A push to `preview` runs this through preview.yml.
+      - name: Build the preview copy into /preview/
+        # (A broken work in progress never stops the game itself deploying:
+        # on any failure here the site goes up without /preview/.)
+        continue-on-error: true
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/dist/preview"
+          if ! git ls-remote --exit-code --heads origin preview > /dev/null; then
+            echo "No preview branch: no preview copy"
+            exit 0
+          fi
+          git fetch --no-tags --depth 1 origin preview
+          git worktree add ../preview FETCH_HEAD
+          cd ../preview
+          # (Only a branch that keeps the preview's save apart: served from
+          # the same site, an older one would write over the user's journey.)
+          if ! grep -q "pocket-overland-preview-save" src/save.ts; then
+            echo "::warning::The preview branch is older than the preview copy (its save is not kept apart): not built"
+            exit 0
+          fi
+          npm ci
+          GITHUB_SHA=$(git rev-parse HEAD) npm run build
+          mkdir -p "$GITHUB_WORKSPACE/dist/preview.tmp"
+          cp -r dist/. "$GITHUB_WORKSPACE/dist/preview.tmp/"
+          mv "$GITHUB_WORKSPACE/dist/preview.tmp" "$GITHUB_WORKSPACE/dist/preview"
+          echo "Preview copy built from $(git rev-parse --short HEAD)"
+      - name: Leave out a half-built preview
+        if: always()
+        run: rm -rf "$GITHUB_WORKSPACE/dist/preview.tmp"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
