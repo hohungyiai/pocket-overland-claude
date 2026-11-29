@@ -97,12 +97,25 @@ const runShard = (i) =>
   if (arg('write-baseline')) {
     const b = {};
     for (const [id, r] of Object.entries(report)) b[id] = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.n]));
+    // (And how much each check read: see the blind-check test below.)
+    b._samples = Object.fromEntries(checks.filter((c) => !c.crashed).map((c) => [c.name, c.samples]));
     fs.writeFileSync(BASE, JSON.stringify(b, null, 1) + '\n');
     console.log(`baseline written: ${BASE}`);
   }
   const base = fs.existsSync(BASE) ? JSON.parse(fs.readFileSync(BASE, 'utf8')) : {};
   let failed = checks.some((c) => c.crashed);
   for (const ch of checks.filter((c) => c.crashed)) console.log(`FAIL  ${ch.name}: the page crashed`);
+  // (A check that reads far less than it did on main has gone blind, not
+  // got better: the island checks know a kerb by its width across, and
+  // with every kerb drawn in two strips they read 3,697 kerbs on the
+  // whole map, not 427,962, and passed for want of any, 29 Nov. Under
+  // 90% of main's samples fails.)
+  for (const ch of checks) {
+    const was = base._samples?.[ch.name];
+    if (ch.crashed || !(was > 0) || ch.samples >= 0.9 * was) continue;
+    failed = true;
+    console.log(`FAIL  BLIND ${ch.name}: read ${ch.samples} samples, main read ${was}`);
+  }
   for (const c of CASES) {
     const r = report[c.id];
     const b = base[c.id] ?? {};

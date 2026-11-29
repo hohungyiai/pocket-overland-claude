@@ -96,5 +96,29 @@
   "A raised road's edge never drops away with no parapet": 1,
   "Within 6 m of a nose, no crease or step over 2 cm across the island's kerb or lawn": 1,
   "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 9
+ },
+ "_samples": {
+  "No gap in any road (seams, wedges)": 614695,
+  "A wall beside a road never ends as a square stub on the verge": 158,
+  "Every island narrows smoothly to its point: no corner of its outline turns more than 4 deg within 10 m of it": 52,
+  "Two roads at different heights never fold into one point: at every point, the paving either side within 0.3 m of one height": 7,
+  "Every kerb runs on unbroken, its whole width showing: no step, gap or fragment over 2 cm": 41589,
+  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 11913,
+  "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 4388,
+  "An island's grass stays inside its kerbs: no lawn more than 5 cm out over a road": 544639,
+  "No gap where two roads split or join": 277,
+  "Every kerb has its edge line beside it, but at a mouth, crossing or gore": 28558,
+  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 3975,
+  "A kerb runs wherever an edge line has ground beyond it": 22999,
+  "No wall or parapet stands more than 2 cm out past the kerb beside it": 47990,
+  "The ground never stands over a kerb, a road's edge or a wall's top beside it": 22385,
+  "An island with both kerbs at one level has no hole in its lawn": 4388,
+  "A raised road's edge never drops away with no parapet": 4939,
+  "Every island ends in a small rounded point: no square end, no spike, no crossing kerbs, no wall standing at its point": 59,
+  "Within 6 m of a nose, no crease or step over 2 cm across the island's kerb or lawn": 108900,
+  "No uncovered gap inside the road: no crack between pieces of its surface": 59801,
+  "A parapet stands only where the ground beside it falls away: none on an island or verge level with the road": 2813,
+  "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 34871,
+  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 539212
  }
 }
