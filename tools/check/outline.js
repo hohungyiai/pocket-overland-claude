@@ -923,6 +923,12 @@ window.__checkParapetDrop = (all = false) => {
       for (const o of [-0.6, -0.3, 0.3, 0.6])
         if (F.flatAt(c.x + nx * o, c.z + nz * o).some((q) => Math.abs(q.h - road) < 0.15)) beside = true;
       if (!beside) continue;
+      // (Its top level with a road's beside it: that road's own wall down
+      // to the lower one, rule B3, not a parapet over it. Two roads side by
+      // side 0.5 m apart before the Loyang nose, -116.3,-18.2, 29 Nov.)
+      let held = false;
+      for (const o of [-0.3, 0.3]) if (F.flatAt(c.x + nx * o, c.z + nz * o).some((q) => q.kind === 'road' && Math.abs(q.h - c.hi) < 0.05)) held = true;
+      if (held) continue;
       n++;
       const drop = road - Math.min(g(0.6), g(1.6), g(-0.6), g(-1.6));
       if (drop < 0.45) bad.push({ x: +c.x.toFixed(1), z: +c.z.toFixed(1), value: +(c.hi - c.lo).toFixed(2), what: `parapet ${(c.hi - c.lo).toFixed(2)} m tall over a fall of ${drop.toFixed(2)} m` });

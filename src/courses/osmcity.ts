@@ -5732,7 +5732,7 @@ export async function buildPasirRisCourse(
             });
             return f === f ? f - 0.03 : NaN;
           };
-          const sd = acc('roadSide'), D = sd.pos;
+          const sd = acc('roadSide');
           for (const [i, j, w] of [[a, a + 2, a + 1], [a + 1, a + 3, a]]) {
             const [xi, yi, zi, xj, yj, zj] = [R[3 * i], R[3 * i + 1], R[3 * i + 2], R[3 * j], R[3 * j + 1], R[3 * j + 2]];
             const el = Math.hypot(xj - xi, zj - zi) || 1;
@@ -5745,11 +5745,17 @@ export async function buildPasirRisCourse(
             let fi = footAt(xi, yi, zi, ox, oz), fj = footAt(xj, yj, zj, ox, oz);
             if (fi !== fi && fj === fj) fi = Math.min(fj, yi - KERB_SKIRT);
             if (fj !== fj && fi === fi) fj = Math.min(fi, yj - KERB_SKIRT);
-            if (fi !== fi) (fi = yi - KERB_SKIRT), (fj = yj - KERB_SKIRT);
-            const q = D.length / 3;
-            D.push(xi, yi, zi, xj, yj, zj, xj, fj, zj, xi, fi, zi);
-            sd.uv.push(xi / 6, zi / 6, xj / 6, zj / 6, xj / 6, zj / 6, xi / 6, zi / 6);
-            sd.idx.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2);
+            // (A wall down to the lower road in the raised road's walls'
+            // mesh, as the wall in front of the nose there: in the road's
+            // sides' grey it ran on dark from the end of that light wall, a
+            // block standing at the island's point, -122.3,-18.9.)
+            const wall = fi === fi;
+            if (!wall) (fi = yi - KERB_SKIRT), (fj = yj - KERB_SKIRT);
+            const sx = wall ? acc('deck') : sd, SX = sx.pos;
+            const q = SX.length / 3;
+            SX.push(xi, yi, zi, xj, yj, zj, xj, fj, zj, xi, fi, zi);
+            sx.uv.push(xi / 6, zi / 6, xj / 6, zj / 6, xj / 6, zj / 6, xi / 6, zi / 6);
+            sx.idx.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2);
           }
         }
         // (On a redrawn map a road on the ground has its kerbs from the outline: see 'outline'.)
@@ -12307,7 +12313,12 @@ export async function buildPasirRisCourse(
                   if (!(hK2[u] === hK2[u] && hK2[v] === hK2[v]) || !mk(of2[u])?.kerb || !mk(of2[v])?.kerb) continue;
                   if (!goresNear(Q2[v][0], Q2[v][1]).length) continue;
                   const lim = hK2[u] - KERB_CLIMB * Math.abs(qc2[v] - qc2[u]);
-                  if (hK2[v] < lim && lim - hK2[v] < 0.15) hK2[v] = lim;
+                  // (Up to 0.6 m: at Loyang the island's kerb went from the
+                  // higher road's side, 0.95, round the point to the lower's,
+                  // 0.46, within 3 cm, a square block at the point, -122.3,
+                  // -17.9; climbing, the lower side's wall over it tapers to
+                  // nothing at the point, rule S3, the kerb's side under it.)
+                  if (hK2[v] < lim && lim - hK2[v] < 0.6) hK2[v] = lim;
                 }
               // (Each stretch of kerb, its outer edge and its top, for the
               // island's sheet of lawn: see islandSheet.)
