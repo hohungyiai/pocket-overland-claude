@@ -13,8 +13,14 @@
 //  - __checkJoinSlopes: where one road carries on into the next piece (two
 //    pieces at a joint, the same road), the two meet at one height (2 cm)
 //    and one slope (1%).
-// Streets (residential, service and smaller) are left out: they follow the
-// made-up hills, and their own limit is the car's (drive.js).
+//  - __checkLostSurface: along the middle of every road, nowhere is no road
+//    drawn near where the road should be (1.5 m under it to 1.2 m over it):
+//    each such run is a step or a hole too big for the other checks to read.
+//  - __checkTaperJoins: where a slip road runs beside another road with no
+//    kerb between (a merge or a split), the two edges meet at one height
+//    (2 cm) and climb at one slope (1%).
+// Every road is read, streets too (the user's ask, 29 Nov: heights and joins
+// on all roads), streets with the other roads' limits.
 //
 // And on what is drawn at the road's edges (after finish.js and outline.js):
 //  - __checkKerbCorners: no kerb face or yellow edge line turns more than 10 degrees
@@ -23,13 +29,15 @@
 //    nose, one arc of 0.5 m radius or more, passes.
 //  - __checkWallTops: along every wall, its top has no step over 2 cm, its
 //    height grows no faster than 1 in 10, it starts and ends at zero, and no
-//    wall stands where the drop is under 0.25 m (that is a kerb's job).
+//    wall stands where the drop is under 0.25 m (that is a kerb's job); and
+//    no upright beside a road that is not a deck hangs clear of the ground
+//    (a floating wall, S4).
 //  - __checkLawnStrips: no strip of grass narrower than 0.3 m, and no piece
 //    of grass shorter than 1 m (that space is paved instead).
 (() => {
   const MAIN = /^(motorway|trunk)$/;
   const LINK = /_link$/;
-  const ROAD = /^(motorway|trunk|primary|secondary|tertiary)(_link)?$/;
+  const NOT_ROAD = /^(footway|path|cycleway|steps|pedestrian|track|bridleway|corridor)$/;
   const limits = (cls) => (MAIN.test(cls) ? { slope: 0.04, cramped: 0.04, change: 0.01 } : LINK.test(cls) ? { slope: 0.05, cramped: 0.08, change: 0.02 } : { slope: 0.08, cramped: 0.08, change: 0.03 });
   const STEP = 1;
   const W = 10; // metres over which a slope is read
@@ -38,7 +46,7 @@
     if (window.__smoothScanned) return window.__smoothScanned;
     const d = globalThis.__osm;
     const { topAt } = window.__roadIndex(true);
-    const out = { slope: [], change: [], join: [], n: 0, cramped: 0, ends: new Map() };
+    const out = { slope: [], change: [], join: [], lost: [], taper: [], n: 0, cramped: 0, taperN: 0, ends: new Map() };
     const seen = new Set();
     const push = (kind, e, i, x, z, v, lim, extra = {}) => {
       const key = `${kind}:${Math.round(x / 5)},${Math.round(z / 5)}`;
@@ -48,7 +56,7 @@
     };
     const ground = (x, z) => Math.max(d.surfaceAt(x, z), d.WL + 0.15);
     d.edges.forEach((e, i) => {
-      if (!ROAD.test(e.cls) || d.JX.internal[i]) return;
+      if (NOT_ROAD.test(e.cls) || d.JX.internal[i]) return;
       const P = d.EP[i], cum = d.ECUM[i];
       const len = cum[cum.length - 1];
       if (len < 2) return;
@@ -68,6 +76,15 @@
         xs.push([x, z]);
       }
       const n = ys.length;
+      // Runs with no road drawn where it should be.
+      for (let q = 0; q < n; q++) {
+        if (ys[q] === ys[q]) continue;
+        let r = q;
+        while (r + 1 < n && ys[r + 1] !== ys[r + 1]) r++;
+        const m = (q + r) >> 1;
+        push('lost', e, i, xs[m][0], xs[m][1], (r - q + 1) * STEP, 0, { s: q * STEP, metres: (r - q + 1) * STEP });
+        q = r;
+      }
       const g = new Float64Array(n).fill(NaN);
       for (let q = W; q < n; q++) if (ys[q] === ys[q] && ys[q - W] === ys[q - W]) g[q - W / 2] = (ys[q] - ys[q - W]) / W;
       for (let q = 0; q < n; q++) {
@@ -113,16 +130,58 @@
         else if (dg > 0.01) push('join', e, i, P[0], P[1], dg, 0.01, { what: 'slope', with: o });
       }
     });
-    for (const kind of ['slope', 'change', 'join']) out[kind].sort((a, b) => b.over - a.over);
+    // Merges and splits: along every slip road, each side, where another
+    // road's ground starts right at its edge, the drawn surface either side
+    // of that edge (5 cm in, 5 cm out): one height, and one slope along the
+    // road (read over 10 m).
+    if (window.__finishIndex) {
+      const F = window.__finishIndex();
+      d.edges.forEach((e, i) => {
+        if (!LINK.test(e.cls) || d.JX.internal[i]) return;
+        const P = d.EP[i], cum = d.ECUM[i];
+        const len = cum[cum.length - 1];
+        let k = 0;
+        for (let s = 0; s <= len; s += STEP) {
+          while (k < P.length - 2 && cum[k + 1] <= s) k++;
+          const sl = cum[k + 1] - cum[k] || 1;
+          const u = Math.min(1, (s - cum[k]) / sl);
+          const x = P[k][0] + (P[k + 1][0] - P[k][0]) * u, z = P[k][1] + (P[k + 1][1] - P[k][1]) * u;
+          const tx = (P[k + 1][0] - P[k][0]) / sl, tz = (P[k + 1][1] - P[k][1]) / sl;
+          const half = d.halfAtE(i, k) + (d.halfAtE(i, k + 1) - d.halfAtE(i, k)) * u;
+          const y0 = F.asphaltAt(x, z, d.hasProfile[i] ? d.deckY(i)[k] : d.surfaceAt(x, z), 1.5);
+          if (y0 !== y0) continue;
+          for (const f of [-1, 1]) {
+            const at = (o, along, y, tol) => F.asphaltAt(x + tz * f * o + tx * along, z - tx * f * o + tz * along, y, tol);
+            const other = F.roadAt(x + tz * f * (half + 0.3), z - tx * f * (half + 0.3), i, k);
+            if (other < 0 || other === i || d.JX.internal[other]) continue;
+            const yi = at(half - 0.05, 0, y0, 0.5);
+            if (yi !== yi) continue;
+            const yo = at(half + 0.05, 0, yi, 0.5);
+            // (Nothing beside it within 0.5 m of its height: a kerb or a wall between, not a merge.)
+            if (yo !== yo) continue;
+            out.taperN++;
+            const gi = (at(half - 0.05, 5, yi, 0.6) - at(half - 0.05, -5, yi, 0.6)) / 10;
+            const go = (at(half + 0.05, 5, yo, 0.6) - at(half + 0.05, -5, yo, 0.6)) / 10;
+            const dy = Math.abs(yi - yo), dg = Math.abs(gi - go);
+            const xx = x + tz * f * half, zz = z - tx * f * half;
+            if (dy > 0.02) push('taper', e, i, xx, zz, dy, 0.02, { what: 'height', with: other });
+            else if (dg > 0.01) push('taper', e, i, xx, zz, dg, 0.01, { what: 'slope', with: other });
+          }
+        }
+      });
+    }
+    for (const kind of ['slope', 'change', 'join', 'lost', 'taper']) out[kind].sort((a, b) => b.over - a.over);
     return (window.__smoothScanned = out);
   };
   const report = (kind, unit) => (all = false) => {
     const r = window.__smoothScan();
-    return { samples: r.n, bad: r[kind].length, worst: all ? r[kind] : r[kind].slice(0, 40), unit, cramped: kind === 'slope' ? r.cramped : undefined };
+    return { samples: kind === 'taper' ? r.taperN : r.n, bad: r[kind].length, worst: all ? r[kind] : r[kind].slice(0, 40), unit, cramped: kind === 'slope' ? r.cramped : undefined };
   };
   window.__checkSlopes = report('slope', 'spots');
   window.__checkSlopeChanges = report('change', 'spots');
   window.__checkJoinSlopes = report('join', 'joints');
+  window.__checkLostSurface = report('lost', 'runs');
+  window.__checkTaperJoins = report('taper', 'spots');
 })();
 
 // Lines drawn at the road's edges: kerbs, edge lines, wall tops, lawns.
@@ -285,6 +344,32 @@
     const d = globalThis.__osm;
     const segs = [];
     const every = [];
+    const floating = [];
+    const lowAt = new Map();
+    // (Every deck road's middle line, its half width and height, on a 8 m
+    // grid: is there a deck's edge here, at about this height?)
+    const DG = new Map();
+    d.edges.forEach((e, i) => {
+      if (!d.isDeck[i]) return;
+      const P = d.EP[i];
+      for (let k = 0; k + 1 < P.length; k++) {
+        const h = Math.max(d.halfAtE(i, k), d.halfAtE(i, k + 1)) + 2;
+        for (let a = Math.floor((Math.min(P[k][0], P[k + 1][0]) - h) / 8); a <= Math.floor((Math.max(P[k][0], P[k + 1][0]) + h) / 8); a++)
+          for (let b = Math.floor((Math.min(P[k][1], P[k + 1][1]) - h) / 8); b <= Math.floor((Math.max(P[k][1], P[k + 1][1]) + h) / 8); b++) (DG.get(a * 100003 + b) ?? DG.set(a * 100003 + b, []).get(a * 100003 + b)).push(i, k);
+      }
+    });
+    const deckAt = (x, z, top) => {
+      const l = DG.get(Math.floor(x / 8) * 100003 + Math.floor(z / 8)) ?? [];
+      for (let q = 0; q < l.length; q += 2) {
+        const i = l[q], k = l[q + 1], P = d.EP[i], Y = d.hasProfile[i] ? d.deckY(i) : null;
+        const vx = P[k + 1][0] - P[k][0], vz = P[k + 1][1] - P[k][1];
+        const u = Math.max(0, Math.min(1, ((x - P[k][0]) * vx + (z - P[k][1]) * vz) / (vx * vx + vz * vz || 1)));
+        const h = d.halfAtE(i, k) + (d.halfAtE(i, k + 1) - d.halfAtE(i, k)) * u;
+        if (Math.hypot(x - P[k][0] - vx * u, z - P[k][1] - vz * u) > h + 2) continue;
+        if (!Y || Math.abs(Y[k] + (Y[k + 1] - Y[k]) * u - top) < 2.5) return true;
+      }
+      return false;
+    };
     // (The island walls too: drawn apart from the deck, as lawnWall.)
     const own = [];
     window.__eachMesh(['lawnWall'], (_k, _kind, pos, idx) => {
@@ -314,8 +399,36 @@
       const mx = (s.x0 + s.x1) / 2, mz = (s.z0 + s.z1) / 2;
       const foot = F.asphaltAt(mx, mz, s.lo, 0.15);
       if (foot === foot) continue;
-      // (A deck's side, hanging clear of the ground: a beam, not a wall.)
-      if (s.lo - d.heightAt(mx, mz) > 0.3) continue;
+      // (A deck's side, hanging clear of the ground: a beam, not a wall. But
+      // only beside a deck: beside a road on the ground, or on its bank, an
+      // upright hanging clear of the ground is a floating wall (S4).)
+      // (The ground at its foot: on its low side, 0.5 m out. At the wall's own
+      // line the ground is the road's bank, up at the road.)
+      const L1 = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) || 1;
+      const low = (x, z) => Math.min(d.heightAt(x - ((s.z1 - s.z0) / L1) * 0.5, z + ((s.x1 - s.x0) / L1) * 0.5), d.heightAt(x + ((s.z1 - s.z0) / L1) * 0.5, z - ((s.x1 - s.x0) / L1) * 0.5));
+      const gap = s.lo - low(mx, mz);
+      if (gap > 0.3) {
+        const L0 = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) || 1;
+        const ux = -(s.z1 - s.z0) / L0, uz = (s.x1 - s.x0) / L0;
+        let road = false;
+        for (const f of [-1.5, -0.7, 0.7, 1.5]) if (F.roadAt(mx + ux * f, mz + uz * f, -1, -1) >= 0) road = true;
+        // (Clear of the ground on both sides, not just its low one; and taller
+        // than a deck's edge beam, about 1.2 m deep, which runs clear of the
+        // ground on every span, a raised road's too.)
+        const both = s.lo - Math.max(d.heightAt(mx - ux * 0.5, mz - uz * 0.5), d.heightAt(mx + ux * 0.5, mz + uz * 0.5));
+        // (A span is fine where it clears the headroom, 4.8 m, or carries the
+        // road over another one. Lower, over nothing, the space under it is a
+        // gap you see through, where a bank or a wall to the ground belongs:
+        // the nose bench's N2-wall, 3.7 m up.)
+        let under = false;
+        for (const f of [-3, -1.5, 0, 1.5, 3]) {
+          const gx = mx + ux * f, gz = mz + uz * f, h = F.asphaltAt(gx, gz, d.heightAt(gx, gz), 1);
+          if (h === h && h < s.lo - 2) under = true;
+        }
+        if (road && L0 >= 0.3 && both > 0.3 && !under && (s.hi - s.lo > 1.5 ? !deckAt(mx, mz, s.hi) : both < 4.8))
+          floating.push({ what: s.hi - s.lo > 1.5 ? 'floating wall' : 'low span over nothing', x: +mx.toFixed(1), z: +mz.toFixed(1), value: +both.toFixed(2) });
+        continue;
+      }
       // (A wall holds up a road's edge: road level with its top, on one side
       // or the other. A pier's top meets a deck's underside, the road 1 m and
       // more above it.)
@@ -328,6 +441,7 @@
       }));
       if (!s.island && (side[0] === side[1])) continue;
       segs.push([s.x0, a[1], s.z0, s.x1, b[1], s.z1, a[0], b[0]]);
+      for (const [x, z] of [[s.x0, s.z0], [s.x1, s.z1]]) lowAt.set(mm(x, z), Math.min(lowAt.get(mm(x, z)) ?? Infinity, low(x, z)));
     }
     // (Every upright, on a 4 m grid: where a wall stops, does another carry on?)
     const G = new Map();
@@ -372,7 +486,7 @@
     }
     const pts = [];
     let n = 0;
-    const tall = (p) => p[1] - Math.max(footAt.get(mm(p[0], p[2])) ?? p[1], d.heightAt(p[0], p[2]));
+    const tall = (p) => p[1] - Math.max(footAt.get(mm(p[0], p[2])) ?? p[1], lowAt.get(mm(p[0], p[2])) ?? d.heightAt(p[0], p[2]));
     // (Sheets two deep, a wall's two faces, give the same line twice: keep one.)
     const uniq = new Map();
     for (const e of segs) {
@@ -410,6 +524,7 @@
         }
       }
     }
+    pts.push(...floating);
     pts.samples = n;
     window.__wallTopsDone = done(pts, 2, 'places');
     return window.__wallTopsDone(all);
