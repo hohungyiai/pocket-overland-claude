@@ -46,7 +46,9 @@ window.__watertightIndex = () => {
     for (const [kind, r] of Object.entries(accs)) {
       if (!r || !r.idx) continue;
       const top = TOPS.includes(kind);
-      if (!top && kind !== 'deck' && kind !== 'kerbSide' && kind !== 'lawnWall') continue;
+      // (roadSide, kerbFoot: faces down a road's or a kerb's edge, in meshes
+      // of their own since 29 Nov: see MAT.roadSide in osmcity.ts.)
+      if (!top && kind !== 'deck' && kind !== 'kerbSide' && kind !== 'lawnWall' && kind !== 'roadSide' && kind !== 'kerbFoot') continue;
       const { pos, idx } = r;
       for (let q = 0; q < idx.length; q += 3) {
         const a = idx[q] * 3, b = idx[q + 1] * 3, c = idx[q + 2] * 3;
