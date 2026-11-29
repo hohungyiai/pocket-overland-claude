@@ -1,10 +1,10 @@
 // The interchange bench's checks: the smoothness limits the user agreed on
-// 29 Nov (tools/check/smooth.js: slopes, how quickly a slope changes, and
-// where a road's pieces meet), on ?course=interchanges, each spot given to
+// 29 Nov (tools/check/smooth.js: slopes, how quickly a slope changes, where
+// a road's pieces meet, kerb and edge-line corners, wall tops, lawn strips), on ?course=interchanges, each spot given to
 // the case it lies in. Report only for now: no case fails until the user
 // has agreed the held counts (their rule: never set a limit or hold a
 // count without their OK).
-//   npm run build && node tools/interchanges/run.cjs [--out report.json]
+//   npm run build && node tools/interchanges/run.cjs [--out report.json] [--only __checkWallTops,...]
 // Also prints a fly link that opens the bench with every spot as a pin.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -22,7 +22,16 @@ const CHECKS = [
   ['Slopes within the limit (expressways 4%, slip roads 5% or 8% cramped, other roads 8%)', '__checkSlopes'],
   ['Slope changes no faster than 1% per 10 m on expressways, 2% on slip roads, 3% on other roads', '__checkSlopeChanges'],
   ['Where a road carries on into its next piece, one height (2 cm) and one slope (1%)', '__checkJoinSlopes'],
+  ['Kerbs and edge lines: no corner sharper than 10 degrees within 1 m (turns rounded)', '__checkKerbCorners'],
+  ['Wall tops: no step over 2 cm, growing no faster than 1 in 10, zero at the ends, none under 0.25 m', '__checkWallTops'],
+  ['Lawn: no strip narrower than 0.3 m, no piece shorter than 1 m', '__checkLawnStrips'],
 ];
+// How each check's number reads.
+const show = (fn, s) =>
+  fn === '__checkKerbCorners' ? `${s.what}, ${s.value} degrees`
+  : fn === '__checkWallTops' ? `${s.what}, ${s.value}${s.what === 'grows too fast' ? ' per m' : ' m'}`
+  : fn === '__checkLawnStrips' ? `${s.what}, ${s.value} m`
+  : `${s.road}, ${(s.value * 100).toFixed(1)}${fn === '__checkJoinSlopes' && s.what === 'height' ? ' cm' : ' %'}`;
 const caseOf = (x, z) => CASES.find((c) => Math.abs(x - c.x) <= c.r && Math.abs(z - c.z) <= c.r)?.id ?? 'outside';
 
 (async () => {
@@ -37,27 +46,28 @@ const caseOf = (x, z) => CASES.find((c) => Math.abs(x - c.x) <= c.r && Math.abs(
     p.on('pageerror', (e) => console.log('page error:', e.message));
     await p.goto(`http://localhost:${PORT}/?course=interchanges&debug`);
     await p.waitForFunction(() => window.game && globalThis.__osm, null, { timeout: 300000 });
-    for (const f of ['seams.js', 'smooth.js']) await p.addScriptTag({ path: path.join(__dirname, '../check', f) });
+    for (const f of ['seams.js', 'finish.js', 'outline.js', 'smooth.js']) await p.addScriptTag({ path: path.join(__dirname, '../check', f) });
     report.built = await p.evaluate(() => document.body.innerText.match(/build (\w+)/)?.[1] ?? '');
     const pins = [];
-    for (const [name, fn] of CHECKS) {
+    const only = arg('only', '');
+    for (const [name, fn] of CHECKS.filter(([, fn]) => !only || only.split(',').includes(fn))) {
       const r = await p.evaluate((fn) => window[fn](true), fn);
       const by = {};
       for (const s of r.worst) (by[caseOf(s.x, s.z)] ??= []).push(s);
       report.checks.push({ name, fn, samples: r.samples, bad: r.bad, cramped: r.cramped, byCase: Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.length])), spots: r.worst });
       console.log(`${name}\n  ${r.bad} ${r.unit} of ${r.samples} samples${r.cramped ? ` (cramped slip roads passed: ${r.cramped} m)` : ''}`);
-      for (const c of [...CASES.map((c) => c.id), 'outside']) if (by[c]) console.log(`  ${c}: ${by[c].length}, worst ${by[c][0].x}, ${by[c][0].z} (${by[c][0].road}, ${(by[c][0].value * 100).toFixed(1)}${fn === '__checkJoinSlopes' && by[c][0].what === 'height' ? ' cm' : ' %'})`);
-      for (const s of r.worst.filter((s) => caseOf(s.x, s.z) !== 'outside').slice(0, 15)) pins.push({ ...s, check: fn });
+      for (const c of [...CASES.map((c) => c.id), 'outside']) if (by[c]) console.log(`  ${c}: ${by[c].length}, worst ${by[c][0].x}, ${by[c][0].z} (${show(fn, by[c][0])})`);
+      for (const s of r.worst.filter((s) => caseOf(s.x, s.z) !== 'outside').slice(0, 15)) pins.push({ ...s, check: fn, note: show(fn, s) });
     }
     // The worst spots as pins, to fly to on the bench.
     report.link = await p.evaluate((pins) => {
       const g = window.game, fly = g.fly, d = globalThis.__osm;
       if (!fly) return '';
       const at = new Date().toISOString();
-      const label = { __checkSlopes: 'slope', __checkSlopeChanges: 'slope change', __checkJoinSlopes: 'join' };
+      const label = { __checkSlopes: 'slope', __checkSlopeChanges: 'slope change', __checkJoinSlopes: 'join', __checkKerbCorners: 'corner', __checkWallTops: 'wall', __checkLawnStrips: 'lawn' };
       fly.pins = pins.map((s, n) => {
         const y = d.surfaceAt(s.x, s.z);
-        return { n: n + 1, x: s.x, y: +y.toFixed(1), z: s.z, note: `${label[s.check]} ${(s.value * 100).toFixed(1)}${s.what === 'height' ? ' cm' : '%'} · ${s.road}`, cam: [s.x - 25, y + 18, s.z + 25, -0.785, -0.5], build: '', at };
+        return { n: n + 1, x: s.x, y: +y.toFixed(1), z: s.z, note: `${label[s.check]} · ${s.note}`, cam: [s.x - 25, y + 18, s.z + 25, -0.785, -0.5], build: '', at };
       });
       return fly.link();
     }, pins);
