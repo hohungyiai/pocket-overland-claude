@@ -3794,6 +3794,11 @@ export async function buildPasirRisCourse(
   // to an island's lawn stood over its kerb, rule B3, kept apart so the
   // checks of a road's own walls and parapets do not take it for one.)
   const DECK_MAT = flatMat(0xc4c0b8, 0);
+  // (One side drawn, the faces given both ways round: lit as the road from
+  // either side. Drawn from both sides, a face seen from behind is lit as
+  // if facing down, and the road's edge face showed black at the ramp's
+  // nose, 1776.6,1424.2.)
+  const frontMat = (m: THREE.MeshStandardMaterial) => ((m.side = THREE.FrontSide), m);
   const MAT = {
     road: flatMat(0x4a4c50, -3, asphaltTex),
     kerb: flatMat(0xb9b5aa, -2),
@@ -3806,7 +3811,7 @@ export async function buildPasirRisCourse(
     // road's own mesh, its pull (polygonOffset, which grows with how
     // steeply a face is seen) drew such a face over the road and its yellow
     // line beside it, seen edge on: a dark hairline down the TPE's nose.)
-    roadSide: flatMat(0x4a4c50, 0),
+    roadSide: frontMat(flatMat(0x4a4c50, 0)),
     kerbFoot: flatMat(0xb9b5aa, 0),
     white: flatMat(0xf2efe4, -5),
     yellow: flatMat(0xe0b52a, -5),
@@ -5706,29 +5711,17 @@ export async function buildPasirRisCourse(
         for (let kk = lo; kk < hi; kk++) {
           const a = rb + (kk - lo) * 2, R = road.pos;
           if (!goresNear((R[3 * a] + R[3 * a + 6]) / 2, (R[3 * a + 2] + R[3 * a + 8]) / 2).length) continue;
-          // (The road's own edge, ROAD_EDGE deep, as the road; under that,
-          // rule B3, a wall down to the ground in the walls' colour, where
-          // the road is on the ground (within WALL_REACH of it): by the
-          // Loyang/TPE junction one road's strip stood 0.35-0.5 m over the
-          // other's with nothing under its edge, the ground showing through
-          // as a green wedge, -115.9,-20.2. Over more than that it is a
-          // raised road's, with its own deck faces.)
-          const sd = acc('roadSide'), D = sd.pos, dk = acc('deck');
+          // (Down KERB_SKIRT, as the road. A wall to the ground there, for
+          // a road standing 0.35-0.5 m over the other by the Loyang/TPE
+          // junction, -115.9,-20.2, stood out past the kerbs beside the TPE's
+          // nose, 1347.2,582.3: that drop is the outline's walls' to close.)
+          const sd = acc('roadSide'), D = sd.pos;
           for (const [i, j] of [[a, a + 2], [a + 1, a + 3]]) {
             const [xi, yi, zi, xj, yj, zj] = [R[3 * i], R[3 * i + 1], R[3 * i + 2], R[3 * j], R[3 * j + 1], R[3 * j + 2]];
             const q = D.length / 3;
-            D.push(xi, yi, zi, xj, yj, zj, xj, yj - ROAD_EDGE, zj, xi, yi - ROAD_EDGE, zi);
+            D.push(xi, yi, zi, xj, yj, zj, xj, yj - KERB_SKIRT, zj, xi, yi - KERB_SKIRT, zi);
             sd.uv.push(xi / 6, zi / 6, xj / 6, zj / 6, xj / 6, zj / 6, xi / 6, zi / 6);
-            sd.idx.push(q, q + 1, q + 2, q, q + 2, q + 3);
-            const foot = (x: number, y: number, z: number) => {
-              const g = heightAt(x, z) - 0.05;
-              return y - g < WALL_REACH ? Math.min(y - KERB_SKIRT, g) : y - KERB_SKIRT;
-            };
-            const fi = foot(xi, yi, zi), fj = foot(xj, yj, zj);
-            const w = dk.pos.length / 3;
-            dk.pos.push(xi, yi - ROAD_EDGE, zi, xj, yj - ROAD_EDGE, zj, xj, fj, zj, xi, fi, zi);
-            dk.uv.push(xi + zi, yi, xj + zj, yj, xj + zj, fj, xi + zi, fi);
-            dk.idx.push(w, w + 1, w + 2, w, w + 2, w + 3);
+            sd.idx.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2);
           }
         }
         // (On a redrawn map a road on the ground has its kerbs from the outline: see 'outline'.)
@@ -8547,7 +8540,7 @@ export async function buildPasirRisCourse(
    * foot and past its point, at the TPE's nose, 1328.2,565.0. Down
    * KERB_SKIRT, under the road beside it, in the kerb's sides' mesh.
    */
-  const KERB_SKIRT = 0.2, ROAD_EDGE = 0.06, WALL_REACH = 1.5, KERB_CLIMB = 0.25;
+  const KERB_SKIRT = 0.2, KERB_CLIMB = 0.25;
   const kerbSkirt = (acc: Acc, i0: number, side: Acc) => {
     const P = acc.pos, I = acc.idx;
     const key = (i: number) => `${Math.round(P[3 * i] * 1000)},${Math.round(P[3 * i + 2] * 1000)}`;
