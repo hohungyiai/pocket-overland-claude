@@ -51,7 +51,14 @@ export interface Journey {
   backupAt: number;
 }
 
-const KEY = 'pocket-overland-save';
+/**
+ * The preview copy of the game (the site's /preview/, built from the branch
+ * a fix is being worked on, for the user to look at before it merges). It
+ * shares the site's storage, so it keeps its own save: a work in progress
+ * never touches the user's journey.
+ */
+export const PREVIEW = /\/preview\//.test(location.pathname);
+const KEY = PREVIEW ? 'pocket-overland-preview-save' : 'pocket-overland-save';
 
 const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
