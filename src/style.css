@@ -233,3 +233,53 @@ canvas { display: block; }
   .panel .garage-row { padding: 7px 12px; }
   .panel-card.garage .garage-list { grid-template-columns: 1fr 1fr 1fr; }
 }
+
+/* ---- Fly: free camera and fault pins (flycam.ts) ---- */
+.btn.flybtn {
+  position: absolute; top: max(10px, env(safe-area-inset-top)); right: calc(max(12px, env(safe-area-inset-right)) + 184px); z-index: 3;
+}
+body.flying #touch, body.flying .stick, body.flying .right-buttons, body.flying #hint,
+body.flying #btn-cam, body.flying #btn-style, body.flying .btn.camp, body.flying #hud, body.flying .minimap, body.flying .notice { display: none !important; }
+body.flying .btn.flybtn { right: max(12px, env(safe-area-inset-right)); }
+.fly { position: absolute; inset: 0; z-index: 2; }
+.fly[hidden] { display: none; }
+.fly-look { position: absolute; inset: 0; touch-action: none; }
+.fly-pad {
+  position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(3, 54px); gap: 4px;
+}
+.fly-pad .btn, .fly-lift .btn { min-width: 0; width: 54px; height: 54px; padding: 0; font-size: 18px; }
+.fly-f { grid-column: 2; grid-row: 1; }
+.fly-l { grid-column: 1; grid-row: 2; }
+.fly-r { grid-column: 3; grid-row: 2; }
+.fly-b { grid-column: 2; grid-row: 3; }
+.fly-lift {
+  position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 8px;
+}
+.fly-lift .btn { width: 64px; font-size: 13px; }
+.fly-bar {
+  position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  display: flex; gap: 6px; align-items: center; max-width: calc(100vw - 260px);
+}
+.fly-bar .btn { min-width: 0; padding: 0 12px; }
+.fly-go {
+  font: inherit; font-size: 13px; height: 46px; max-width: 34vw; border-radius: 14px; border: none;
+  background: var(--glass); color: var(--ink); padding: 0 8px;
+}
+.fly-list, .fly-note {
+  position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 56px); left: 50%; transform: translateX(-50%);
+  width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 150px); overflow-y: auto;
+  background: rgba(255,255,255,0.94); color: var(--ink); border-radius: 14px; padding: 12px; font-size: 14px;
+  display: flex; flex-direction: column; gap: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.2); touch-action: pan-y;
+}
+.fly-list[hidden], .fly-note[hidden], .fly-toast[hidden] { display: none; }
+.fly-item { display: flex; gap: 6px; align-items: center; }
+.fly-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fly-item .btn, .fly-row .btn, .fly-note > .btn { height: 36px; min-width: 0; padding: 0 10px; box-shadow: none; }
+.fly-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.fly-input { font: inherit; font-size: 16px; padding: 8px; border-radius: 8px; border: 1px solid #bbb; width: 100%; box-sizing: border-box; }
+.fly-toast {
+  position: absolute; left: 50%; bottom: max(90px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: rgba(20, 28, 30, 0.8); color: #fff; border-radius: 12px; padding: 8px 14px; font-size: 14px; pointer-events: none;
+}

@@ -18,6 +18,7 @@ import { Fuel, CRAWL_SPEED, distText, onForecourt } from './fuel';
 import { SURFACES } from './courses/types';
 import { Stations } from './station';
 import { Garages, garagePanel, homePicker, garageById, type GarageSpot } from './garage';
+import { FlyCam } from './flycam';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -237,6 +238,41 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     camMode = at.cam % camModes.length;
   }
 
+  // ---- Fly: a free camera, and pins to mark faults (flycam.ts) ----
+  // (On the test benches always; elsewhere once ?fly has been opened on
+  // this phone, so the user can mark faults on the drive they play too.)
+  const flyArg = params.get('fly');
+  const pinsArg = params.get('pins');
+  let flyOn = flyArg !== null || pinsArg !== null || courseId === 'noses';
+  try {
+    if (flyArg === '0') localStorage.removeItem('po.fly');
+    else if (flyArg !== null) localStorage.setItem('po.fly', '1');
+    flyOn ||= localStorage.getItem('po.fly') === '1';
+    if (flyArg === '0') flyOn = false;
+  } catch {
+    /* (No storage: only when asked for in the link.) */
+  }
+  const fly = flyOn
+    ? new FlyCam({
+        app: $('app'),
+        camera,
+        scene,
+        courseId,
+        build: __BUILD_ID__,
+        heightAt: (x, z) => course.heightAt(x, z),
+        onToggle: (on) => document.body.classList.toggle('flying', on),
+      })
+    : null;
+  if (fly && courseId === 'noses')
+    // (The bench's cases, to jump to.)
+    import('../tools/noses/cases.json').then((m) => fly.setSpots((m.default as { id: string; kind: string; x: number; z: number }[]).map((c) => ({ id: c.id, label: c.kind, x: c.x, z: c.z }))));
+  const flyStart = () => {
+    if (!fly) return;
+    const v = (flyArg ?? '').split(',').map(Number);
+    if (pinsArg && fly.load(pinsArg)) return;
+    if (v.length === 5 && v.every(Number.isFinite)) fly.view(v);
+  };
+
   // ---- Saving: kept on the phone all the time (see save.ts) ----
   const blank = (): Journey => ({ course: courseId, x: 0, z: 0, yaw: 0, label: '', odo: 0, savedAt: Date.now(), backupOdo: 0, backupAt: Date.now() });
   const journey: Journey = loadJourney() ?? blank();
@@ -433,7 +469,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     if (k === 'm') return fullMap.isOpen ? fullMap.close() : openMap();
-    if (fullMap.isOpen) return;
+    if (fullMap.isOpen || fly?.active) return;
     if (k === 'l') car.toggleLowRange();
     else if (k === 'k') car.toggleDiffLock();
     else if (k === 'r') car.recover();
@@ -528,6 +564,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   let last = performance.now();
   car.sync();
   placeCamera(0, true);
+  const IDLE = { steer: 0, throttle: 0 };
+  flyStart();
 
   // For the drive bot (tools/check/bot.js): `sim.fast` physics steps a frame,
   // run ahead of the clock with nothing drawn, so a test drive across the map
@@ -585,7 +623,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     controls.update(dt);
     let steps = 0;
     while (acc >= STEP && steps < 4) {
-      car.update(STEP, controls.input);
+      // (Flying, the car waits where it was left.)
+      car.update(STEP, fly?.active ? IDLE : controls.input);
       world.step();
       car.capture();
       acc -= STEP;
@@ -594,7 +633,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     if (steps === 4) acc = 0;
     perf.record(dt * 1000, steps, now);
     car.sync(acc / STEP);
-    placeCamera(dt, false);
+    if (fly?.active) fly.update(dt);
+    else placeCamera(dt, false);
 
     const p = car.mesh.position;
     placeSun(p);
@@ -615,7 +655,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       fuelStage = 0;
       autosave();
     }
-    course.update?.(now / 1000, dt, camera.position, p);
+    // (Flying, the map is built round the camera, not the car.)
+    course.update?.(now / 1000, dt, camera.position, fly?.active ? camera.position : p);
     weather.update(dt, camera.position);
     camps?.update(now / 1000);
     minimap.draw(p.x, p.z, carHeading());
@@ -727,7 +768,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   $('loading').remove();
 
   // Handy for testing in the console.
-  Object.assign(window, { game: { RAPIER, car, course, controls, world, renderer, scene, camera, weather, camps, sim, journey, autosave, openBackup, fuel, stations, garages, enterGarage, save: { encodeCode, decodeCode, normalise, loadJourney } } });
+  Object.assign(window, { game: { fly, RAPIER, car, course, controls, world, renderer, scene, camera, weather, camps, sim, journey, autosave, openBackup, fuel, stations, garages, enterGarage, save: { encodeCode, decodeCode, normalise, loadJourney } } });
 }
 
 // ---- Course picker ----
