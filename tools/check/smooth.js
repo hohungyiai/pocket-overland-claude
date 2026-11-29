@@ -77,10 +77,14 @@
       }
       const n = ys.length;
       // Runs with no road drawn where it should be.
+      // (Only inside the world the tiles are built over, d.WB: past it nothing is ever drawn.)
+      const WB = d.WB;
+      const inWorld = (t) => xs[t][0] >= WB.minX && xs[t][0] <= WB.maxX && xs[t][1] >= WB.minZ && xs[t][1] <= WB.maxZ;
+      const lost = (t) => ys[t] !== ys[t] && inWorld(t);
       for (let q = 0; q < n; q++) {
-        if (ys[q] === ys[q]) continue;
+        if (!lost(q)) continue;
         let r = q;
-        while (r + 1 < n && ys[r + 1] !== ys[r + 1]) r++;
+        while (r + 1 < n && lost(r + 1)) r++;
         const m = (q + r) >> 1;
         // (On a bench only, window.__benchBoxes set: a run that reaches the
         // edge of the boxes the bench cuts out is the road running off the
