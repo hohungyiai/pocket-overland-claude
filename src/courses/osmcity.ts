@@ -5715,11 +5715,39 @@ export async function buildPasirRisCourse(
           // a road standing 0.35-0.5 m over the other by the Loyang/TPE
           // junction, -115.9,-20.2, stood out past the kerbs beside the TPE's
           // nose, 1347.2,582.3: that drop is the outline's walls' to close.)
+          // (Rule B3, each road its own wall: where another road runs on
+          // straight past this one's edge, lower by more than that, with no
+          // island or nose between, the face goes down to it. At the
+          // Loyang/TPE junction the two roads ran on side by side 0.35-0.5 m
+          // apart for 8 m before the nose, -122.5,-28 to -122.5,-19, and the
+          // lower road showed under the higher's edge past its 0.2 m face.)
+          const footAt = (x: number, y: number, z: number, ox: number, oz: number) => {
+            const px = x + ox * 0.05, pz = z + oz * 0.05;
+            if (onIsland(px, pz)) return NaN;
+            let f = NaN;
+            roads.each(px, pz, 12, (o, seg, u, d) => {
+              if (o === line || JX.internal[o] || d > drawnHalf(o, seg, u) + 0.1) return;
+              const h = stripTop(o, px, pz, seg - 1, seg + 1) + 0.09;
+              if (stripOut < 0.001 && h < y - KERB_SKIRT && h > y - 1 && !(h <= f)) f = h;
+            });
+            return f === f ? f - 0.03 : NaN;
+          };
           const sd = acc('roadSide'), D = sd.pos;
-          for (const [i, j] of [[a, a + 2], [a + 1, a + 3]]) {
+          for (const [i, j, w] of [[a, a + 2, a + 1], [a + 1, a + 3, a]]) {
             const [xi, yi, zi, xj, yj, zj] = [R[3 * i], R[3 * i + 1], R[3 * i + 2], R[3 * j], R[3 * j + 1], R[3 * j + 2]];
+            const el = Math.hypot(xj - xi, zj - zi) || 1;
+            let ox = -(zj - zi) / el, oz = (xj - xi) / el;
+            if ((R[3 * w] - xi) * ox + (R[3 * w + 2] - zi) * oz > 0) (ox = -ox), (oz = -oz);
+            // (Found at one end only, down to it at both: the end by the
+            // island's point found no road past it, and the face's foot
+            // rose from the lower road to 0.2 m under the edge there, a
+            // triangle of ground under it, -122.6,-18.9 to -121.8,-22.9.)
+            let fi = footAt(xi, yi, zi, ox, oz), fj = footAt(xj, yj, zj, ox, oz);
+            if (fi !== fi && fj === fj) fi = Math.min(fj, yi - KERB_SKIRT);
+            if (fj !== fj && fi === fi) fj = Math.min(fi, yj - KERB_SKIRT);
+            if (fi !== fi) (fi = yi - KERB_SKIRT), (fj = yj - KERB_SKIRT);
             const q = D.length / 3;
-            D.push(xi, yi, zi, xj, yj, zj, xj, yj - KERB_SKIRT, zj, xi, yi - KERB_SKIRT, zi);
+            D.push(xi, yi, zi, xj, yj, zj, xj, fj, zj, xi, fi, zi);
             sd.uv.push(xi / 6, zi / 6, xj / 6, zj / 6, xj / 6, zj / 6, xi / 6, zi / 6);
             sd.idx.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2);
           }
@@ -12269,11 +12297,15 @@ export async function buildPasirRisCourse(
               // standing on edge, the shard at the ramp's nose, 1776.3,1423.4.
               // Raised, never lowered, to climb at most KERB_CLIMB, up to
               // 0.15 m: it stands that much prouder of the lower road there,
-              // its face down covering it, see kerbSkirt.)
+              // its face down covering it, see kerbSkirt. Only round a nose,
+              // and never the stretch's two end points, which the next
+              // stretch shares: moved there, the kerb stepped 8 cm where the
+              // two met, at -182.84,200.10.)
               for (const dir of [1, -1])
-                for (let v = dir > 0 ? j0 + 1 : j1; dir > 0 ? v <= j1 + 1 : v >= j0; v += dir) {
+                for (let v = dir > 0 ? j0 + 1 : j1; dir > 0 ? v <= j1 : v > j0; v += dir) {
                   const u = v - dir;
                   if (!(hK2[u] === hK2[u] && hK2[v] === hK2[v]) || !mk(of2[u])?.kerb || !mk(of2[v])?.kerb) continue;
+                  if (!goresNear(Q2[v][0], Q2[v][1]).length) continue;
                   const lim = hK2[u] - KERB_CLIMB * Math.abs(qc2[v] - qc2[u]);
                   if (hK2[v] < lim && lim - hK2[v] < 0.15) hK2[v] = lim;
                 }
@@ -12332,8 +12364,13 @@ export async function buildPasirRisCourse(
                 // the kerb's own point beside it: asked for the run's first
                 // road, a kerb that went on beside another took the wrong
                 // side's height.)
+                // (At the stretch's two end points, which the next stretch
+                // shares, at its height there, hK2, unless the island's is
+                // within 2 cm of it: the next one, drawn whole, met it 3.4 cm
+                // higher, a step across the kerb, at -807.3,-613.2.)
                 const yXZ = (x: number, z: number, k: number) => {
                   const kk = Math.max(a, Math.min(b, k)), ti = islandTopAt(x, z, kl, mk(of2[kk])?.road ?? -1, hK2[kk] - KERB_UP);
+                  if (ti === ti && (kk === j0 || kk === j1 + 1) && Math.abs(ti + KERB_UP - hK2[kk]) > 0.02) return NaN;
                   return ti === ti ? ti + KERB_UP : NaN;
                 };
                 const lipOff = -ISLE_LIP;

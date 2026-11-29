@@ -203,7 +203,7 @@ window.__checkWatertight = (all = false) => {
 
 // __checkSeeThrough: the user's rule S4, nothing seen through under a road's
 //   or a kerb's edge. Wherever a top surface's open edge stands more than
-//   1.5 cm over the surface just past it, and nothing is drawn under the
+//   8 cm over the surface just past it, and nothing is drawn under the
 //   edge (no face down from it, no floor under it within its own 3 cm), the
 //   eye looking in under the edge sees the ground: the green line at the
 //   TPE's nose (29 Nov), under a kerb 8 cm proud and a road's edge 3.7 cm
@@ -234,6 +234,12 @@ window.__checkSeeThrough = (all = false) => {
       const below = Math.max(...lower);
       if (y - below > 0.4) continue;
       n++;
+      // (Over 8 cm only. A kerb's lip, 3 cm over the road by design, stands
+      // up to 6 cm over the paving 2.5 cm under a strip: at the good noses,
+      // E85 -788.8,1007.0, W140 -2658.8,-2311.2, W74 -417.4,-101.7, seen
+      // from 0.6 m and 3 m off it reads as the kerb's own dark line, no
+      // ground in it. The TPE's nose showed green at 19 cm, 1328.1,565.1.)
+      if (y - below <= 0.08) continue;
       // (A face down from the edge to what lies past it.)
       const iv = W.facesNear(x, z, 0.05).sort((a, b) => b[1] - a[1]);
       let at = y - 0.01;
