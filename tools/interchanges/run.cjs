@@ -52,6 +52,8 @@ const caseOf = (x, z) => arg('course', 'interchanges') !== 'interchanges' ? 'out
     const COURSE = arg('course', 'interchanges');
     await p.goto(`http://localhost:${PORT}/?course=${COURSE}&debug`);
     await p.waitForFunction(() => window.game && globalThis.__osm, null, { timeout: 300000 });
+    // (The bench's boxes, so a road running off them is not counted as missing.)
+    if (COURSE === 'interchanges') await p.evaluate((B) => (window.__benchBoxes = B), CASES.map((c) => ({ x: c.x, z: c.z, r: c.r })));
     for (const f of ['seams.js', 'finish.js', 'outline.js', 'smooth.js']) await p.addScriptTag({ path: path.join(__dirname, '../check', f) });
     report.built = await p.evaluate(() => document.body.innerText.match(/build (\w+)/)?.[1] ?? '');
     const pins = [];
@@ -60,6 +62,11 @@ const caseOf = (x, z) => arg('course', 'interchanges') !== 'interchanges' ? 'out
       const r = await p.evaluate((fn) => window[fn](true), fn);
       const by = {};
       for (const s of r.worst) (by[caseOf(s.x, s.z)] ??= []).push(s);
+      if (!r.samples) {
+        console.log(`${name}\n  n/a (nothing of this kind drawn on this map)`);
+        report.checks.push({ name, fn, samples: 0, bad: null, note: 'n/a' });
+        continue;
+      }
       report.checks.push({ name, fn, samples: r.samples, bad: r.bad, cramped: r.cramped, byCase: Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.length])), spots: r.worst });
       console.log(`${name}\n  ${r.bad} ${r.unit} of ${r.samples} samples${r.cramped ? ` (cramped slip roads passed: ${r.cramped} m)` : ''}`);
       for (const c of [...CASES.map((c) => c.id), 'outside']) if (by[c]) console.log(`  ${c}: ${by[c].length}, worst ${by[c][0].x}, ${by[c][0].z} (${show(fn, by[c][0])})`);
