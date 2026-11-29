@@ -241,7 +241,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   // ---- Fly: a free camera, and pins to mark faults (flycam.ts) ----
   // (On the test benches always; elsewhere once ?fly has been opened on
   // this phone, so the user can mark faults on the drive they play too.)
-  let carHeld = false;
+  let carHeld = false, heldFrames = 0, heldSince = 0;
   const flyArg = params.get('fly');
   const pinsArg = params.get('pins');
   let flyOn = flyArg !== null || pinsArg !== null || courseId === 'noses';
@@ -267,6 +267,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
           // built again after flying: the map is built round the camera
           // while flying, and with the car's tiles gone it fell through
           // the ground, 79.98,-1196.65 on the TPE. Reviewer, PR 91.)
+          heldFrames = 0;
+          heldSince = performance.now();
           if (on) {
             carHeld = true;
             car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -637,8 +639,16 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     controls.update(dt);
     let steps = 0;
     if (carHeld && !fly?.active) {
+      // (Let go once the ground round the car is built, or nothing is left
+      // to build (past the end of a test map's roads there is no ground
+      // to wait for: held for that, the car stood still for good, 3741.4,
+      // 2878.9 on the bench; reviewer, PR 91), or 5 s (by the clock) after
+      // flying stops whatever.)
+      heldFrames++;
       const c = car.body.translation();
-      if (!course.solidAt || [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([dx, dz]) => course.solidAt!(c.x + dx, c.z + dz))) carHeld = false;
+      const solid = !course.solidAt || [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([dx, dz]) => course.solidAt!(c.x + dx, c.z + dz));
+      const built = heldFrames > 2 && (!course.streamStats || course.streamStats().pending === 0);
+      if (solid || built || performance.now() - heldSince > 5000) carHeld = false;
     }
     // (Held, no physics at all: the car stays exactly where it was.)
     if (carHeld) acc = 0;
