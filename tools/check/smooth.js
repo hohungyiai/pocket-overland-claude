@@ -82,6 +82,12 @@
         let r = q;
         while (r + 1 < n && ys[r + 1] !== ys[r + 1]) r++;
         const m = (q + r) >> 1;
+        // (Nothing drawn at all, at any height, here or 20 m round: the road
+        // runs off the edge of what this map cuts out, a bench's box.)
+        if ([[0, 0], [20, 0], [-20, 0], [0, 20], [0, -20]].every(([dx, dz]) => !(topAt(xs[m][0] + dx, xs[m][1] + dz, -100, 200) === topAt(xs[m][0] + dx, xs[m][1] + dz, -100, 200)))) {
+          q = r;
+          continue;
+        }
         push('lost', e, i, xs[m][0], xs[m][1], (r - q + 1) * STEP, 0, { s: q * STEP, metres: (r - q + 1) * STEP });
         q = r;
       }
@@ -154,6 +160,11 @@
             const at = (o, along, y, tol) => F.asphaltAt(x + tz * f * o + tx * along, z - tx * f * o + tz * along, y, tol);
             const other = F.roadAt(x + tz * f * (half + 0.3), z - tx * f * (half + 0.3), i, k);
             if (other < 0 || other === i || d.JX.internal[other]) continue;
+            // (A kerb between them anywhere near the edge: two roads side by side, not a merge.)
+            let kerb = false;
+            for (let o = half - 0.6; o <= half + 0.6 && !kerb; o += 0.1)
+              kerb = F.flatAt(x + tz * f * o, z - tx * f * o).some((p) => p.kind === 'kerb');
+            if (kerb) continue;
             const yi = at(half - 0.05, 0, y0, 0.5);
             if (yi !== yi) continue;
             const yo = at(half + 0.05, 0, yi, 0.5);
