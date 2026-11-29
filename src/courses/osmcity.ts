@@ -5706,13 +5706,29 @@ export async function buildPasirRisCourse(
         for (let kk = lo; kk < hi; kk++) {
           const a = rb + (kk - lo) * 2, R = road.pos;
           if (!goresNear((R[3 * a] + R[3 * a + 6]) / 2, (R[3 * a + 2] + R[3 * a + 8]) / 2).length) continue;
-          const sd = acc('roadSide'), D = sd.pos;
+          // (The road's own edge, ROAD_EDGE deep, as the road; under that,
+          // rule B3, a wall down to the ground in the walls' colour, where
+          // the road is on the ground (within WALL_REACH of it): by the
+          // Loyang/TPE junction one road's strip stood 0.35-0.5 m over the
+          // other's with nothing under its edge, the ground showing through
+          // as a green wedge, -115.9,-20.2. Over more than that it is a
+          // raised road's, with its own deck faces.)
+          const sd = acc('roadSide'), D = sd.pos, dk = acc('deck');
           for (const [i, j] of [[a, a + 2], [a + 1, a + 3]]) {
+            const [xi, yi, zi, xj, yj, zj] = [R[3 * i], R[3 * i + 1], R[3 * i + 2], R[3 * j], R[3 * j + 1], R[3 * j + 2]];
             const q = D.length / 3;
-            D.push(R[3 * i], R[3 * i + 1], R[3 * i + 2], R[3 * j], R[3 * j + 1], R[3 * j + 2], R[3 * j], R[3 * j + 1] - KERB_SKIRT, R[3 * j + 2], R[3 * i], R[3 * i + 1] - KERB_SKIRT, R[3 * i + 2]);
-            // (Textured as the road's edge above it, down its height.)
-            sd.uv.push(R[3 * i] / 6, R[3 * i + 2] / 6, R[3 * j] / 6, R[3 * j + 2] / 6, R[3 * j] / 6, R[3 * j + 2] / 6, R[3 * i] / 6, R[3 * i + 2] / 6);
+            D.push(xi, yi, zi, xj, yj, zj, xj, yj - ROAD_EDGE, zj, xi, yi - ROAD_EDGE, zi);
+            sd.uv.push(xi / 6, zi / 6, xj / 6, zj / 6, xj / 6, zj / 6, xi / 6, zi / 6);
             sd.idx.push(q, q + 1, q + 2, q, q + 2, q + 3);
+            const foot = (x: number, y: number, z: number) => {
+              const g = heightAt(x, z) - 0.05;
+              return y - g < WALL_REACH ? Math.min(y - KERB_SKIRT, g) : y - KERB_SKIRT;
+            };
+            const fi = foot(xi, yi, zi), fj = foot(xj, yj, zj);
+            const w = dk.pos.length / 3;
+            dk.pos.push(xi, yi - ROAD_EDGE, zi, xj, yj - ROAD_EDGE, zj, xj, fj, zj, xi, fi, zi);
+            dk.uv.push(xi + zi, yi, xj + zj, yj, xj + zj, fj, xi + zi, fi);
+            dk.idx.push(w, w + 1, w + 2, w, w + 2, w + 3);
           }
         }
         // (On a redrawn map a road on the ground has its kerbs from the outline: see 'outline'.)
@@ -8531,7 +8547,7 @@ export async function buildPasirRisCourse(
    * foot and past its point, at the TPE's nose, 1328.2,565.0. Down
    * KERB_SKIRT, under the road beside it, in the kerb's sides' mesh.
    */
-  const KERB_SKIRT = 0.2;
+  const KERB_SKIRT = 0.2, ROAD_EDGE = 0.06, WALL_REACH = 1.5;
   const kerbSkirt = (acc: Acc, i0: number, side: Acc) => {
     const P = acc.pos, I = acc.idx;
     const key = (i: number) => `${Math.round(P[3 * i] * 1000)},${Math.round(P[3 * i + 2] * 1000)}`;
