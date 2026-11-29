@@ -8547,7 +8547,7 @@ export async function buildPasirRisCourse(
    * foot and past its point, at the TPE's nose, 1328.2,565.0. Down
    * KERB_SKIRT, under the road beside it, in the kerb's sides' mesh.
    */
-  const KERB_SKIRT = 0.2, ROAD_EDGE = 0.06, WALL_REACH = 1.5;
+  const KERB_SKIRT = 0.2, ROAD_EDGE = 0.06, WALL_REACH = 1.5, KERB_CLIMB = 0.25;
   const kerbSkirt = (acc: Acc, i0: number, side: Acc) => {
     const P = acc.pos, I = acc.idx;
     const key = (i: number) => `${Math.round(P[3 * i] * 1000)},${Math.round(P[3 * i + 2] * 1000)}`;
@@ -12270,6 +12270,20 @@ export async function buildPasirRisCourse(
                 const h = kerbOn(mm, Q2, v, busy, gNear, hK2[v] - KERB_UP) + KERB_UP;
                 if (h === h && Math.abs(h - hK2[v]) < 0.5) hK2[v] = h;
               }
+              // (Rule S1, one kerb round a nose: no step along it. Where it
+              // goes from the lower road's side round the point to the
+              // higher's, its top stepped 12 cm within 5 cm, a kerb piece
+              // standing on edge, the shard at the ramp's nose, 1776.3,1423.4.
+              // Raised, never lowered, to climb at most KERB_CLIMB, up to
+              // 0.15 m: it stands that much prouder of the lower road there,
+              // its face down covering it, see kerbSkirt.)
+              for (const dir of [1, -1])
+                for (let v = dir > 0 ? j0 + 1 : j1; dir > 0 ? v <= j1 + 1 : v >= j0; v += dir) {
+                  const u = v - dir;
+                  if (!(hK2[u] === hK2[u] && hK2[v] === hK2[v]) || !mk(of2[u])?.kerb || !mk(of2[v])?.kerb) continue;
+                  const lim = hK2[u] - KERB_CLIMB * Math.abs(qc2[v] - qc2[u]);
+                  if (hK2[v] < lim && lim - hK2[v] < 0.15) hK2[v] = lim;
+                }
               // (Each stretch of kerb, its outer edge and its top, for the
               // island's sheet of lawn: see islandSheet.)
               runs(Q2, j0, j1, (a) => of2[a], isKerb, (lo, hi, a, b) => {
