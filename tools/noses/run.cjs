@@ -29,7 +29,7 @@ const PORT = +(process.env.PORT || 4371);
 // The nose, wall and island checks (rules S1-S6, B3, N): by their names in run.cjs.
 const ONLY =
   process.env.ONLY ||
-  'square stub|kerb face stands|crease or step over 2 cm|lawn has no fold|parapet|top edge over a fall|past the kerb|gap|island ends|narrows smoothly|fold into one point|kerb runs|Every kerb|hole in its lawn|one flat lawn|never lower than the road|grass stays inside|stands over a kerb|seen through';
+  'square stub|kerb face stands|crease or step over 2 cm|lawn has no fold|parapet|top edge over a fall|past the kerb|gap|island ends|narrows smoothly|fold into one point|kerb runs|Every kerb|hole in its lawn|one flat lawn|never lower than the road|grass stays inside|stands over a kerb|seen through|corner is rounded';
 
 // The 200 m tiles within NEAR + 20 m of a case: the checks run there only.
 const TILES = [

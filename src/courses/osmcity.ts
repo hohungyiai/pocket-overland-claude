@@ -7437,6 +7437,39 @@ export async function buildPasirRisCourse(
     r.push(...out);
     return fine;
   };
+  /**
+   * An island's every corner left sharper than 45 degrees, rounded: rule
+   * S1, one rounded kerb. roundTips rounds an island's ends, half a turn
+   * within 3 m: a lone corner where two ends meet stood square, 98 degrees, at
+   * -3310.8,-3245.8 (E120-136). Each such corner a curve 45% of the way
+   * along each piece beside it, to 1 m, its points turning 10 degrees or
+   * less each.
+   */
+  const roundCorners = (r: Path64) => {
+    const N = r.length;
+    if (N < 3) return;
+    const out: Path64[number][] = [];
+    for (let i = 0; i < N; i++) {
+      const a = r[(i - 1 + N) % N], b = r[i], c = r[(i + 1) % N];
+      const ux = b.x - a.x, uy = b.y - a.y, wx = c.x - b.x, wy = c.y - b.y;
+      const la = Math.hypot(ux, uy), lc = Math.hypot(wx, wy);
+      // (Turning right, into the grass: Clipper keeps the paving on its left.)
+      const t = -Math.atan2(ux * wy - uy * wx, ux * wx + uy * wy);
+      if (t <= Math.PI / 4 || la < 0.05 * OUT_S || lc < 0.05 * OUT_S) {
+        out.push(b);
+        continue;
+      }
+      const T = Math.min(0.45 * la, 0.45 * lc, OUT_S);
+      const n = Math.max(2, Math.ceil(t / ((10 * Math.PI) / 180)));
+      const p0x = b.x - (ux / la) * T, p0y = b.y - (uy / la) * T, p2x = b.x + (wx / lc) * T, p2y = b.y + (wy / lc) * T;
+      for (let q = 0; q <= n; q++) {
+        const u = q / n;
+        out.push(new Point64(Math.round((1 - u) * (1 - u) * p0x + 2 * u * (1 - u) * b.x + u * u * p2x), Math.round((1 - u) * (1 - u) * p0y + 2 * u * (1 - u) * b.y + u * u * p2y)));
+      }
+    }
+    r.length = 0;
+    r.push(...out);
+  };
   const roundTips = (r: Path64, cuts: Path64[]) => {
     const TIP = (100 * Math.PI) / 180;
     const STEP = (15 * Math.PI) / 180;
@@ -7776,6 +7809,19 @@ export async function buildPasirRisCourse(
       smoothRing(r);
       // (Its points' cut-back ground paved only if the ring itself is kept.)
       const cuts: Path64[] = [];
+      // (A small island of six corners or fewer, its sides cut into metres
+      // first: roundTips reads a ring of over six, and a thin one of four,
+      // its point turning 164 degrees, stayed a spike, -798.6,1028.7 (E85).)
+      if (r.length <= 6 && Clipper.area(r) < 0) {
+        const fine: Path64[number][] = [];
+        for (let q = 0; q < r.length; q++) {
+          const a = r[q], b = r[(q + 1) % r.length];
+          const m = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / OUT_S));
+          for (let t = 0; t < m; t++) fine.push(new Point64(Math.round(a.x + ((b.x - a.x) * t) / m), Math.round(a.y + ((b.y - a.y) * t) / m)));
+        }
+        r.length = 0;
+        r.push(...fine);
+      }
       roundTips(r, cuts);
       // (Nor a zigzag: a piece under 30 cm turned back against the pieces
       // either side of it, the outline stepping back and on again. Its kerb
@@ -7797,6 +7843,7 @@ export async function buildPasirRisCourse(
       }
       easeToTips(r, true);
       easeToTips(r);
+      if (Clipper.area(r) < 0) roundCorners(r);
       // (Nor a sliver, paved or not, where two pieces of paving all but
       // meet: under 0.6 m wide on average, area against length round.)
       let round = 0;
