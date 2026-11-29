@@ -82,11 +82,19 @@
         let r = q;
         while (r + 1 < n && ys[r + 1] !== ys[r + 1]) r++;
         const m = (q + r) >> 1;
-        // (Nothing drawn at all, at any height, here or 20 m round: the road
-        // runs off the edge of what this map cuts out, a bench's box.)
-        if ([[0, 0], [20, 0], [-20, 0], [0, 20], [0, -20]].every(([dx, dz]) => !(topAt(xs[m][0] + dx, xs[m][1] + dz, -100, 200) === topAt(xs[m][0] + dx, xs[m][1] + dz, -100, 200)))) {
-          q = r;
-          continue;
+        // (On a bench only, window.__benchBoxes set: a run that reaches the
+        // edge of the boxes the bench cuts out is the road running off the
+        // bench. Nothing else is left out: a piece of road missing from the
+        // middle of a map is the worst of these.)
+        const B = window.__benchBoxes;
+        if (B) {
+          let off = false;
+          for (let t = Math.max(0, q - 1); t <= Math.min(n - 1, r + 1) && !off; t++)
+            off = !B.some((b) => Math.abs(xs[t][0] - b.x) <= b.r - 2 && Math.abs(xs[t][1] - b.z) <= b.r - 2);
+          if (off) {
+            q = r;
+            continue;
+          }
         }
         push('lost', e, i, xs[m][0], xs[m][1], (r - q + 1) * STEP, 0, { s: q * STEP, metres: (r - q + 1) * STEP });
         q = r;
