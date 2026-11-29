@@ -25,6 +25,24 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The preview copy: the branch `preview` (the fix being worked on),
+      # built into the site's /preview/ so the user can look at it, fly over
+      # it and pin faults before it merges. Its save is kept apart (save.ts).
+      # A push to `preview` runs this through preview.yml.
+      - name: Build the preview copy into /preview/
+        run: |
+          if git ls-remote --exit-code --heads origin preview > /dev/null; then
+            git fetch --no-tags --depth 1 origin preview
+            git worktree add ../preview FETCH_HEAD
+            cd ../preview
+            npm ci
+            GITHUB_SHA=$(git rev-parse HEAD) npm run build
+            mkdir -p "$GITHUB_WORKSPACE/dist/preview"
+            cp -r dist/. "$GITHUB_WORKSPACE/dist/preview/"
+            echo "Preview copy built from $(git rev-parse --short HEAD)"
+          else
+            echo "No preview branch: no preview copy"
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

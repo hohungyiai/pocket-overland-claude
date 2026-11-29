@@ -283,3 +283,9 @@ body.flying .btn.flybtn { right: max(12px, env(safe-area-inset-right)); }
   position: absolute; left: 50%; bottom: max(90px, env(safe-area-inset-bottom)); transform: translateX(-50%);
   background: rgba(20, 28, 30, 0.8); color: #fff; border-radius: 12px; padding: 8px 14px; font-size: 14px; pointer-events: none;
 }
+
+/* The preview copy (site /preview/, see save.ts): always says so. */
+.preview-tag {
+  position: absolute; left: 50%; bottom: max(4px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30;
+  background: #7a3cc2; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 8px; pointer-events: none;
+}
