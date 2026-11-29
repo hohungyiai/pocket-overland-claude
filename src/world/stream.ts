@@ -216,8 +216,15 @@ export class TileStreamer {
     this.stats.pending = later.length;
   }
 
-  /** Is the solid ground under (x, z) built yet? */
+  /**
+   * Is the solid ground under (x, z) built yet? Off the map, where no tile
+   * is ever built, there is nothing to wait for: yes. (Asked "no" there, a
+   * car held after flying until its ground was built waited for good past
+   * a road's end on the nose bench, 3741.4,2878.9.)
+   */
   solidAt(x: number, z: number) {
+    const b = this.bounds;
+    if (x < b.minX || x >= b.maxX || z < b.minZ || z >= b.maxZ) return true;
     const l = this.loaded.get(`near:${Math.floor(x / TILE)},${Math.floor(z / TILE)}`);
     return !!l && !l.job;
   }
