@@ -18,6 +18,7 @@ import { Fuel, CRAWL_SPEED, distText, onForecourt } from './fuel';
 import { SURFACES } from './courses/types';
 import { Stations } from './station';
 import { Garages, garagePanel, homePicker, garageById, type GarageSpot } from './garage';
+import { FlyCam } from './flycam';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -31,6 +32,11 @@ const COURSES = {
   // The same redraw over the whole map: a preview beside today's map.
   whole: ((scene, world, RAPIER, opts) =>
     buildPasirRisCourse(scene, world, RAPIER, { ...opts, map: 'maps/east-redrawn.json', name: 'Redrawn roads: the whole map (preview)' })) as typeof buildPasirRisCourse,
+  // The nose test bench (tools/noses): only the island ends in
+  // tools/noses/cases.json, cut from the redrawn map where they stand, so a
+  // nose fix is proven on them in minutes. Not in the menu: ?course=noses.
+  noses: ((scene, world, RAPIER, opts) =>
+    buildPasirRisCourse(scene, world, RAPIER, { ...opts, map: 'maps/noses.json', name: 'Nose test bench', startAt: [1328.1, 569.2] })) as typeof buildPasirRisCourse,
   eastcoast: buildEastCoastCourse,
   // The first off-road trail: Pulau Ubin, round Ketam Quarry.
   ubintrail: buildUbinTrailCourse,
@@ -232,6 +238,53 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     camMode = at.cam % camModes.length;
   }
 
+  // ---- Fly: a free camera, and pins to mark faults (flycam.ts) ----
+  // (On the test benches always; elsewhere once ?fly has been opened on
+  // this phone, so the user can mark faults on the drive they play too.)
+  let carHeld = false;
+  const flyArg = params.get('fly');
+  const pinsArg = params.get('pins');
+  let flyOn = flyArg !== null || pinsArg !== null || courseId === 'noses';
+  try {
+    if (flyArg === '0') localStorage.removeItem('po.fly');
+    else if (flyArg !== null) localStorage.setItem('po.fly', '1');
+    flyOn ||= localStorage.getItem('po.fly') === '1';
+    if (flyArg === '0') flyOn = false;
+  } catch {
+    /* (No storage: only when asked for in the link.) */
+  }
+  const fly = flyOn
+    ? new FlyCam({
+        app: $('app'),
+        camera,
+        scene,
+        courseId,
+        build: __BUILD_ID__,
+        heightAt: (x, z) => course.heightAt(x, z),
+        onToggle: (on) => {
+          document.body.classList.toggle('flying', on);
+          // (The car is held where it was left, still, until its ground is
+          // built again after flying: the map is built round the camera
+          // while flying, and with the car's tiles gone it fell through
+          // the ground, 79.98,-1196.65 on the TPE. Reviewer, PR 91.)
+          if (on) {
+            carHeld = true;
+            car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+            car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+          }
+        },
+      })
+    : null;
+  if (fly && courseId === 'noses')
+    // (The bench's cases, to jump to.)
+    import('../tools/noses/cases.json').then((m) => fly.setSpots((m.default as { id: string; kind: string; x: number; z: number }[]).map((c) => ({ id: c.id, label: c.kind, x: c.x, z: c.z }))));
+  const flyStart = () => {
+    if (!fly) return;
+    const v = (flyArg ?? '').split(',').map(Number);
+    if (pinsArg && fly.load(pinsArg)) return;
+    if (v.length === 5 && v.every(Number.isFinite)) fly.view(v);
+  };
+
   // ---- Saving: kept on the phone all the time (see save.ts) ----
   const blank = (): Journey => ({ course: courseId, x: 0, z: 0, yaw: 0, label: '', odo: 0, savedAt: Date.now(), backupOdo: 0, backupAt: Date.now() });
   const journey: Journey = loadJourney() ?? blank();
@@ -308,6 +361,9 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   // Driving time since the last backup, this visit.
   let driveSecs = 0;
   const autosave = (label?: string, camp?: string) => {
+    // (Never on a test bench: saved there, the menu's Continue opened the
+    // bench in place of the user's own drive. Reviewer, PR 91.)
+    if (courseId === 'noses') return false;
     const p = car.mesh.position;
     Object.assign(journey, {
       course: courseId,
@@ -428,7 +484,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     if (k === 'm') return fullMap.isOpen ? fullMap.close() : openMap();
-    if (fullMap.isOpen) return;
+    if (fullMap.isOpen || fly?.active) return;
     if (k === 'l') car.toggleLowRange();
     else if (k === 'k') car.toggleDiffLock();
     else if (k === 'r') car.recover();
@@ -523,6 +579,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   let last = performance.now();
   car.sync();
   placeCamera(0, true);
+  flyStart();
 
   // For the drive bot (tools/check/bot.js): `sim.fast` physics steps a frame,
   // run ahead of the clock with nothing drawn, so a test drive across the map
@@ -579,6 +636,22 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     acc += dt;
     controls.update(dt);
     let steps = 0;
+    if (carHeld && !fly?.active) {
+      // (Let go only once the ground round the car is built: let go after
+      // 5 s whatever, a car parked on a viaduct 15 m up fell through it and
+      // the ground, -3408.73,-1858.73, its tile still building a minute
+      // later at 3 ms a frame. Reviewer, PR 91. So while it is held the map
+      // is built round it at up to 25 ms a frame, as at the start. Off the
+      // map no tile is ever built, and the ground there counts as built:
+      // see TileStreamer.solidAt.)
+      const c = car.body.translation();
+      const solid = () => !course.solidAt || [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([dx, dz]) => course.solidAt!(c.x + dx, c.z + dz));
+      const t0 = performance.now();
+      while (!solid() && performance.now() - t0 < 25) course.update?.(now / 1000, 0, camera.position, car.mesh.position);
+      if (solid()) carHeld = false;
+    }
+    // (Held, no physics at all: the car stays exactly where it was.)
+    if (carHeld) acc = 0;
     while (acc >= STEP && steps < 4) {
       car.update(STEP, controls.input);
       world.step();
@@ -589,7 +662,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     if (steps === 4) acc = 0;
     perf.record(dt * 1000, steps, now);
     car.sync(acc / STEP);
-    placeCamera(dt, false);
+    if (fly?.active) fly.update(dt);
+    else placeCamera(dt, false);
 
     const p = car.mesh.position;
     placeSun(p);
@@ -610,7 +684,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       fuelStage = 0;
       autosave();
     }
-    course.update?.(now / 1000, dt, camera.position, p);
+    // (Flying, the map is built round the camera, not the car.)
+    course.update?.(now / 1000, dt, camera.position, fly?.active ? camera.position : p);
     weather.update(dt, camera.position);
     camps?.update(now / 1000);
     minimap.draw(p.x, p.z, carHeading());
@@ -722,7 +797,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   $('loading').remove();
 
   // Handy for testing in the console.
-  Object.assign(window, { game: { RAPIER, car, course, controls, world, renderer, scene, camera, weather, camps, sim, journey, autosave, openBackup, fuel, stations, garages, enterGarage, save: { encodeCode, decodeCode, normalise, loadJourney } } });
+  Object.assign(window, { game: { fly, RAPIER, car, course, controls, world, renderer, scene, camera, weather, camps, sim, journey, autosave, openBackup, fuel, stations, garages, enterGarage, save: { encodeCode, decodeCode, normalise, loadJourney } } });
 }
 
 // ---- Course picker ----
