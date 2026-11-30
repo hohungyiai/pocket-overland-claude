@@ -5863,12 +5863,37 @@ export async function buildPasirRisCourse(
               return f;
             };
             if (!wall && (over(xi, zi, yi) || over(xj, zj, yj))) continue;
-            // (Nor where it stands 0.45 m or more over the ground: a raised
+            // (Nor in a nose's channel where it stands over a drop: a raised
             // road's underside and walls close it. Under the narrow
             // channel's road, 0.5-1.4 m up at its edge and 4.9 m further
             // in, the faces showed from the ground below as grey strips
-            // across its underside, 1122-1130,1934-1937.)
-            if (!wall && (heightAt(xi, zi) < yi - 0.45 || heightAt(xj, zj) < yj - 0.45)) continue;
+            // across its underside, 1122-1130,1934-1937.) What lies below
+            // is the ground or another road's top just outside the edge,
+            // whichever is higher (another road only where the point lies on
+            // it, at its drawn top), 0.45 m or more down (the LG block's
+            // lower road is 0.36 m under the higher's edge, and the face
+            // closes that step, -121,-27). Only along a nose's channel, within 40 m of
+            // its island (the strips ran 35 m on from the channel's island,
+            // 1157.2,1911.1): the faces the nose search finds by grid cell
+            // further off close the step down to an island's lawn under its
+            // kerb, a fault on main too (gone, 0.17 m slits opened under the
+            // kerbs at 1260.3,1898.5, 78 m from any nose).
+            const below = (x: number, z: number, y: number) => {
+              const px = x + ox * 0.3, pz = z + oz * 0.3;
+              let h = heightAt(px, pz);
+              roads.each(px, pz, 12, (o, seg, u, dd) => {
+                if (o === line || JX.internal[o] || dd > drawnHalf(o, seg, u) + 0.1) return;
+                const t = stripTop(o, px, pz, seg - 1, seg + 1) + 0.09;
+                if (t < y + 0.05 && t > h) h = t;
+              });
+              return h;
+            };
+            const gx = (xi + xj) / 2 + ox * 0.3, gz = (zi + zj) / 2 + oz * 0.3;
+            const inChannel = goresNear(gx, gz).some((id) => {
+              const G = gores[id].ring;
+              return inRingXZ(G, gx, gz) || G.some((q, n) => segDist(q, G[(n + 1) % G.length], gx, gz) < 40);
+            });
+            if (!wall && inChannel && (below(xi, zi, yi) < yi - 0.45 || below(xj, zj, yj) < yj - 0.45)) continue;
             // (On today's map no outline lays fills under the strips. Beside
             // a wedge's paving the face stays as it is. Under a kerb (an
             // island's too) it is the kerb's side, in its colour: in the
