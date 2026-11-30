@@ -3697,10 +3697,21 @@ export async function buildPasirRisCourse(
               prev = -1;
               continue;
             }
-            const q = acc.pos.length / 3;
-            acc.pos.push(v[0], v[1], v[2], v[3], v[4], v[5]);
-            const ua = (a - 0) * 2, ub = (a + 2) * 2;
-            acc.uv.push(lerp(acc.uv[ua], acc.uv[ub], t), lerp(acc.uv[ua + 1], acc.uv[ub + 1], t), lerp(acc.uv[ua + 2], acc.uv[ub + 2], t), lerp(acc.uv[ua + 3], acc.uv[ub + 3], t));
+            // (At the piece's own ends, its own corners where it lies on them:
+            // laid with new ones, every piece cut into lengths was a run of
+            // its own, the next one starting again at the same place, and a
+            // run shorter than the line is wide, a dash's start 7 cm before a
+            // piece's end, showed its long sides as ends too: 40 'jumps' on
+            // the whole map, -1.7,2975.5.)
+            const own = t === 0 ? a : t === 1 ? a + 2 : -1;
+            let same = own >= 0;
+            for (let c = 0; same && c < 6; c++) same = Math.abs(P[own * 3 + c] - v[c]) < 1e-4;
+            const q = same ? own : acc.pos.length / 3;
+            if (!same) {
+              acc.pos.push(v[0], v[1], v[2], v[3], v[4], v[5]);
+              const ua = (a - 0) * 2, ub = (a + 2) * 2;
+              acc.uv.push(lerp(acc.uv[ua], acc.uv[ub], t), lerp(acc.uv[ua + 1], acc.uv[ub + 1], t), lerp(acc.uv[ua + 2], acc.uv[ub + 2], t), lerp(acc.uv[ua + 3], acc.uv[ub + 3], t));
+            }
             if (prev >= 0) {
               faceUp(acc, prev, q, prev + 1);
               faceUp(acc, prev + 1, q, q + 1);
@@ -5731,7 +5742,11 @@ export async function buildPasirRisCourse(
             if (onIsland(px, pz)) return NaN;
             let f = NaN;
             roads.each(px, pz, 12, (o, seg, u, d) => {
-              if (o === line || JX.internal[o] || d > drawnHalf(o, seg, u) + 0.1) return;
+              // (At its edge only, the two side by side: where the higher
+              // road's edge ran out over the other's lanes, 3 m in, the
+              // face stood in the lower road's lane, a wall across it,
+              // -115.9,-20.2. That overlap is the roads' layout's.)
+              if (o === line || JX.internal[o] || d > drawnHalf(o, seg, u) + 0.1 || d < drawnHalf(o, seg, u) - 0.5) return;
               const h = stripTop(o, px, pz, seg - 1, seg + 1) + 0.09;
               if (stripOut < 0.001 && h < y - KERB_SKIRT && h > y - 1 && !(h <= f)) f = h;
             });
@@ -7450,6 +7465,13 @@ export async function buildPasirRisCourse(
    * along each piece beside it, to 1 m, its points turning 10 degrees or
    * less each.
    */
+  /** The corners roundCorners cut off, by 4 m square: the edge line beside one runs over its paving (see drapeAt). */
+  const cutCorners = new Map<number, XZ[]>();
+  const cutCornerNear = (x: number, z: number, r: number) => {
+    for (let i = Math.floor((x - r) / 4); i <= Math.floor((x + r) / 4); i++)
+      for (let j = Math.floor((z - r) / 4); j <= Math.floor((z + r) / 4); j++) for (const [cx, cz] of cutCorners.get(i * 100003 + j) ?? []) if (Math.hypot(cx - x, cz - z) < r) return true;
+    return false;
+  };
   const roundCorners = (r: Path64, cuts: Path64[]) => {
     const N = r.length;
     if (N < 3) return;
@@ -7460,7 +7482,10 @@ export async function buildPasirRisCourse(
       const la = Math.hypot(ux, uy), lc = Math.hypot(wx, wy);
       // (Turning right, into the grass: Clipper keeps the paving on its left.)
       const t = -Math.atan2(ux * wy - uy * wx, ux * wx + uy * wy);
-      if (t <= Math.PI / 4 || la < 0.05 * OUT_S || lc < 0.05 * OUT_S) {
+      // (Not beside a piece under 0.3 m: that is a round already, an
+      // end roundTips laid, and its corner a 2 cm curve turning 12 degrees
+      // a point, a kink 1.3 m from the point at 46.7,800.5.)
+      if (t <= Math.PI / 4 || la < 0.3 * OUT_S || lc < 0.3 * OUT_S) {
         out.push(b);
         continue;
       }
@@ -7479,6 +7504,8 @@ export async function buildPasirRisCourse(
       }
       piece.push(new Point64(b.x, b.y));
       cuts.push(piece);
+      const cx = b.x / OUT_S, cz = b.y / OUT_S, ck = Math.floor(cx / 4) * 100003 + Math.floor(cz / 4);
+      (cutCorners.get(ck) ?? cutCorners.set(ck, []).get(ck)!).push([cx, cz]);
     }
     r.length = 0;
     r.push(...out);
@@ -12257,6 +12284,8 @@ export async function buildPasirRisCourse(
               // (Points of the line round an island's point between two
               // roads at different heights: see below.)
               const drapeY = new Set<number>();
+              // (Points of the line by a corner roundCorners cut off: see drapeAt.)
+              const cutY = new Set<number>();
               for (let v = j0; v <= j1 + 1; v++) {
                 yield;
                 const mm = markAt(of2[v]);
@@ -12266,6 +12295,10 @@ export async function buildPasirRisCourse(
                 }
                 const { nx: sx, nz: sz } = section(Q2, v, 0, Q2.length - 1, undefined, true);
                 hY[v] = yOn(mm, Q2[v][0] + sx * 0.35, Q2[v][1] + sz * 0.35, true);
+                if (cutCornerNear(Q2[v][0] + sx * 0.35, Q2[v][1] + sz * 0.35, 1.2)) {
+                  cutY.add(v);
+                  drapeY.add(v);
+                }
                 // (Round an island's point or by a junction, across its
                 // whole width: a road there climbing away beside the point
                 // reached over the line's outer half, 3 cm above its middle.)
@@ -12483,7 +12516,7 @@ export async function buildPasirRisCourse(
               const drapeAt = (x: number, z: number, k: number, yLin?: number) => {
                 // (Where the line goes on undraped, as it does there: no step.)
                 const mm = drapeY.has(k) ? mk(of2[k]) : null;
-                if (!mm || mm.flat) return NaN;
+                if (!mm || (mm.flat && !cutY.has(k))) return NaN;
                 // (Whatever road is drawn there, of any level: the wedge in
                 // front of that nose is the higher road's strip eased down to
                 // the lower, another level than the line's own, and asked of
@@ -12491,10 +12524,11 @@ export async function buildPasirRisCourse(
                 const hs: number[] = [];
                 const t0 = drawnTopAt(mm, x, z, undefined, true);
                 if (t0 === t0) hs.push(t0);
+                let strips = 0;
                 roads.each(x, z, 12, (o, seg, u, d) => {
                   if (JX.internal[o] || !outlined[o] || d > drawnHalf(o, seg, u) + 0.4) return;
                   const h = stripTop(o, x, z, seg - 1, seg + 1);
-                  if (stripOut < 0.001 && h === h) hs.push(h);
+                  if (stripOut < 0.001 && h === h) hs.push(h), strips++;
                 });
                 // (And the outline's own fills, of every level: in front of
                 // the TPE's nose a fill paves between the two roads' ends.)
@@ -12515,6 +12549,17 @@ export async function buildPasirRisCourse(
                 // between a corner on a fill and one on the road beside it,
                 // the line dipped onto the road under the fill's tip, 2.8
                 // cm under it at -101.7,2807.9.)
+                // (By a corner roundCorners cut off, where no road's strip
+                // is drawn: on the corner's paving, laid as a fill 2.5 cm
+                // under the strips, and not over it as laid straight: the
+                // line's inner edge reached 1 cm onto it and stood 5 cm over
+                // it, 481.7,1218.4.)
+                if (cutY.has(k) && !(t0 === t0) && !strips) {
+                  const f = hs.filter((h) => h < (yLin ?? hY[k]) && h > (yLin ?? hY[k]) - 0.04);
+                  if (f.length) return Math.max(...f);
+                }
+                // (A flat road's line goes on as it was, but there.)
+                if (mm.flat) return NaN;
                 const near = hs.filter((h) => Math.abs(h - hY[k]) < 0.35);
                 const y = Math.max(yLin ?? hY[k], ...near);
                 if (y > (yLin ?? hY[k]) + 0.003) raisedY.add(k);
