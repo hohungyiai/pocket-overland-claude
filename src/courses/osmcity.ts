@@ -59,13 +59,18 @@ const STEP = 4;
 // (Round an island's rounded corner, -3310.2,-3246, the lawn cut to 5 mm
 // stood 3-4 mm off the kerb's inside edge all the way round, a crack the
 // island check fell into; laid over the line instead, it tucks under.)
-function simplifyRings(P: Paths64, tol: number, outTol = tol): Paths64 {
+// (outTol only where outAt says, by a rounded corner: everywhere, the
+// lawn kept points 1-5 mm off the line along straight kerbs too, each
+// lifted or sunk by the height rule as its own, a crease of 30-66 deg at
+// 25 places, -1664.4,-897.9.)
+function simplifyRings(P: Paths64, tol: number, outTol = tol, outAt?: (x: number, y: number) => boolean): Paths64 {
   const out = new Paths64();
   const t2 = tol * tol, o2 = outTol * outTol;
   for (const r of P) {
     const n = r.length;
     if (n < 4) { if (n === 3) out.push(r); continue; }
     const keep = new Uint8Array(n);
+    const fine = outAt ? Uint8Array.from(r, (q) => (outAt(q.x, q.y) ? 1 : 0)) : null;
     let far = 0, fd = -1;
     for (let i = 1; i < n; i++) { const d = (r[i].x - r[0].x) ** 2 + (r[i].y - r[0].y) ** 2; if (d > fd) { fd = d; far = i; } }
     keep[0] = keep[far] = 1;
@@ -78,7 +83,7 @@ function simplifyRings(P: Paths64, tol: number, outTol = tol): Paths64 {
       for (let i = a + 1; i < b; i++) {
         const ex = r[i].x - A.x, ey = r[i].y - A.y;
         const c = ex * dy - ey * dx;
-        const d = (L2 > 0 ? (c * c) / L2 : ex * ex + ey * ey) / (c > 0 ? o2 : t2);
+        const d = (L2 > 0 ? (c * c) / L2 : ex * ex + ey * ey) / (c > 0 && (!fine || fine[i]) ? o2 : t2);
         if (d > wd) { wd = d; w = i; }
       }
       if (w >= 0) { keep[w] = 1; stack.push(a, w, w, b); }
@@ -9699,7 +9704,7 @@ export async function buildPasirRisCourse(
       // to its last, and where those two stood side by side it dropped the
       // whole ring, 1,436 square metres of lawn in one tile and not the
       // next, 1358.7,2000.)
-      const domain = simplifyRings(crumbless(Clipper.Union(parts, undefined, FillRule.NonZero)), 0.005 * S_, 0.001 * S_);
+      const domain = simplifyRings(crumbless(Clipper.Union(parts, undefined, FillRule.NonZero)), 0.005 * S_, 0.001 * S_, (x, y) => cutCornerNear(x / S_, y / S_, 1.5));
       if (pause()) yield* rest();
       const region = Clipper.Intersect(domain, tileR, FillRule.NonZero);
       yield;
