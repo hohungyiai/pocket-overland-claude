@@ -3845,11 +3845,81 @@ export async function buildPasirRisCourse(
     lawnWall: DECK_MAT,
   };
   type AccKey = keyof typeof MAT | 'wall' | 'roof' | 'lawn';
+  // Buffers that look alike, drawn as one mesh a tile: each mesh is a draw
+  // call (two with the sun's shadows), and the road sides' own mesh (see
+  // MAT.roadSide) took the user's drive by Pasir Ris Street 11, 1591,312,
+  // to 1201 draw calls, over the budget of 1200. The checks read the
+  // buffers (tileAccs), each by its own name, as before; the pixels are the
+  // same: each part keeps its own normals, and the markings their colours.
+  const UPRIGHT = new Set<AccKey>(['deck', 'lawnWall', 'rail', 'kerbSide', 'kerbFoot']);
+  const MARK_MAT = flatMat(0xffffff, -5);
+  MARK_MAT.vertexColors = true;
+  const DRAW_AS_ONE: AccKey[][] = [
+    ['kerb', 'kerbSide'],
+    ['white', 'yellow', 'box'],
+    ['deck', 'lawnWall'],
+  ];
+  const groupMesh = (keys: AccKey[], accs: Map<AccKey, Acc>, kit: TileKit) => {
+    const parts = keys.flatMap((k) => {
+      const a = accs.get(k);
+      return a && a.idx.length ? [[k, a] as [AccKey, Acc]] : [];
+    });
+    if (!parts.length) return;
+    const matOf = (k: AccKey) => MAT[k as keyof typeof MAT];
+    if (parts.length === 1) return accMesh(parts[0][1], matOf(parts[0][0]), kit, UPRIGHT.has(parts[0][0]));
+    const tint = new Set(parts.map(([k]) => matOf(k).color.getHex())).size > 1;
+    let nv = 0, ni = 0;
+    for (const [, a] of parts) (nv += a.pos.length / 3), (ni += a.idx.length);
+    const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), nrm = new Float32Array(nv * 3);
+    const col = tint ? new Float32Array(nv * 3) : null;
+    const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let v = 0, i = 0;
+    for (const [k, a] of parts) {
+      pos.set(a.pos, v * 3);
+      uv.set(a.uv, v * 2);
+      const n = a.pos.length / 3;
+      if (UPRIGHT.has(k)) {
+        // (Lit as walls, as accMesh lights them: the part's normals alone.)
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3));
+        g.setIndex(a.idx);
+        g.computeVertexNormals();
+        nrm.set(g.getAttribute('normal').array as Float32Array, v * 3);
+        g.dispose();
+      } else for (let q = 0; q < n; q++) nrm[(v + q) * 3 + 1] = 1;
+      if (col) {
+        const c = matOf(k).color;
+        for (let q = 0; q < n; q++) col.set([c.r, c.g, c.b], (v + q) * 3);
+      }
+      for (let q = 0; q < a.idx.length; q++) idx[i + q] = a.idx[q] + v;
+      v += n;
+      i += a.idx.length;
+    }
+    const g = kit.own(new THREE.BufferGeometry());
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, tint ? MARK_MAT : matOf(parts[0][0]));
+    m.receiveShadow = true;
+    kit.add(m);
+  };
   /** Turn a tile's filled buffers into meshes. */
   function* flush(accs: Map<AccKey, Acc>, kit: TileKit): Generator<void, void, void> {
+    const drawn = new Set<AccKey>();
     for (const [key, acc] of accs) {
       yield;
+      if (drawn.has(key)) continue;
       const t0 = performance.now();
+      const group = DRAW_AS_ONE.find((g) => g.includes(key));
+      if (group) {
+        for (const k of group) drawn.add(k);
+        groupMesh(group, accs, kit);
+        cost(`mesh: ${key}`, '', t0);
+        continue;
+      }
       if (key === 'lawn') {
         // (An island's top, coloured as the ground: see islandSheet.)
         if (!acc.pos.length) continue;
@@ -3867,7 +3937,7 @@ export async function buildPasirRisCourse(
         continue;
       }
       if (key !== 'wall' && key !== 'roof') {
-        accMesh(acc, MAT[key], kit, key === 'deck' || key === 'lawnWall' || key === 'rail' || key === 'kerbSide' || key === 'kerbFoot');
+        accMesh(acc, MAT[key], kit, UPRIGHT.has(key));
         cost(`mesh: ${key}`, '', t0);
         continue;
       }
