@@ -5845,12 +5845,41 @@ export async function buildPasirRisCourse(
             // sides' grey it ran on dark from the end of that light wall, a
             // block standing at the island's point, -122.3,-18.9.)
             const wall = fi === fi;
+            // (Nor on a deck, up off the ground: its own edge beam and
+            // underside close its edges. Hung 0.2 m under the road's edge
+            // there, the faces showed from the ground as two grey strips
+            // across the viaduct's underside, 1134.9,1927.3.)
+            if (!wall && isDeck[line] && lvlOf(line, kk) >= 0) continue;
+            // (On today's map no outline lays fills under the strips. Beside
+            // a wedge's paving the face stays as it is. Under a kerb (an
+            // island's too) it is the kerb's side, in its colour: in the
+            // road's it stood 0.35 m in from the kerb's outer edge, seen
+            // under it from the grass as a dark band on the user's drive,
+            // 272.8,2300.1 and -3505.8,-1417.7. With no kerb, only over a
+            // fall, the ground half a metre out more than 0.3 m down: past
+            // the end of a wall down to a road beside, 1867.1,1820.3. Not
+            // in a gap between two kerbs, where it showed as the road run
+            // on, 3089.8,3150.1.)
+            let side = sd;
+            if (!wall && !oneLine) {
+              const mx = (xi + xj) / 2, mz = (zi + zj) / 2, my = (yi + yj) / 2;
+              const px = mx + ox * 0.1, pz = mz + oz * 0.1;
+              if (!inGore(px, pz)) {
+                const yy = dy ? my : NaN;
+                const kerbed = (kerbedRoad(e) || !!dy || onIsland(px, pz, yy)) && !JX.internal[line] && !inPaving(px, pz, yy) && !coveredBy(line, px, pz, yy) && !onTeeOf(line, mx + ox * 0.8, mz + oz * 0.8);
+                if (kerbed) side = acc('kerbFoot');
+                else if (heightAt(mx + ox * 0.5, mz + oz * 0.5) > my - 0.3) continue;
+              }
+            }
             if (!wall) (fi = yi - KERB_SKIRT), (fj = yj - KERB_SKIRT);
-            const sx = wall ? acc('deck') : sd, SX = sx.pos;
+            const sx = wall ? acc('deck') : side, SX = sx.pos;
             const q = SX.length / 3;
             SX.push(xi, yi, zi, xj, yj, zj, xj, fj, zj, xi, fi, zi);
             sx.uv.push(xi / 6, zi / 6, xj / 6, zj / 6, xj / 6, zj / 6, xi / 6, zi / 6);
-            sx.idx.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2);
+            // (The kerb's side drawn one way round, lit as an upright from
+            // whichever side it is seen, as the kerbs' feet are.)
+            if (sx !== sd && !wall) sx.idx.push(q, q + 1, q + 2, q, q + 2, q + 3);
+            else sx.idx.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2);
           }
         }
         // (On a redrawn map a road on the ground has its kerbs from the outline: see 'outline'.)
