@@ -5850,6 +5850,25 @@ export async function buildPasirRisCourse(
             // there, the faces showed from the ground as two grey strips
             // across the viaduct's underside, 1134.9,1927.3.)
             if (!wall && isDeck[line] && lvlOf(line, kk) >= 0) continue;
+            // (Nor where the road bridges another 1.5 m or more below: its
+            // underside closes it there. Hung under the PIE's edges over the
+            // slip road below it, the faces showed from that road as two
+            // grey strips across the underside, 1106-1110,1916-1929.)
+            const over = (x: number, z: number, y: number) => {
+              let f = false;
+              roads.each(x, z, 12, (o, seg, u, dd) => {
+                if (f || o === line || JX.internal[o] || dd > drawnHalf(o, seg, u) + 1) return;
+                if (stripTop(o, x, z, seg - 1, seg + 1) < y - 1.5) f = true;
+              });
+              return f;
+            };
+            if (!wall && (over(xi, zi, yi) || over(xj, zj, yj))) continue;
+            // (Nor where it stands 0.45 m or more over the ground: a raised
+            // road's underside and walls close it. Under the narrow
+            // channel's road, 0.5-1.4 m up at its edge and 4.9 m further
+            // in, the faces showed from the ground below as grey strips
+            // across its underside, 1122-1130,1934-1937.)
+            if (!wall && (heightAt(xi, zi) < yi - 0.45 || heightAt(xj, zj) < yj - 0.45)) continue;
             // (On today's map no outline lays fills under the strips. Beside
             // a wedge's paving the face stays as it is. Under a kerb (an
             // island's too) it is the kerb's side, in its colour: in the
