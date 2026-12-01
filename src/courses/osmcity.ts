@@ -1144,7 +1144,12 @@ export async function buildPasirRisCourse(
   };
   const restA = (q: number) => restAt(q, edges[q].a);
   const restB = (q: number) => restAt(q, edges[q].b);
-  const mates = edges.map(() => [] as { o: number; ia: boolean; oa: boolean; L: number; pt?: boolean }[]);
+  /**
+   * (take: this road takes the other's height, all of it, to the island's
+   * point L m out, and eases back to its own beyond; keep: the other takes
+   * this one's, so this one keeps its own. See the point holds below.)
+   */
+  const mates = edges.map(() => [] as { o: number; ia: boolean; oa: boolean; L: number; pt?: boolean; take?: boolean; keep?: boolean }[]);
   jE.forEach((list, j) => {
     if (list.length < 2) return;
     for (const i of list)
@@ -1175,10 +1180,11 @@ export async function buildPasirRisCourse(
         // between them measures it (a road's one width, wider than its
         // drawn strip, put a gore's point 20 m short of where the hold
         // ended). Never past 10 m short of either road's far end.)
-        const lim = Math.min(80, ELEN[i] - (ia ? restB(i) : restA(i)), ELEN[o] - (oa ? restB(o) : restA(o)));
-        const toPoint = () => {
+        const limI = ELEN[i] - (ia ? restB(i) : restA(i)), limO = ELEN[o] - (oa ? restB(o) : restA(o));
+        const lim = Math.min(80, limI, limO);
+        const toPoint = (lim2 = lim) => {
           let d = s;
-          while (d < lim) {
+          while (d < lim2) {
             const [x1, z1] = along(i, ia, d + 1);
             const [x2, z2] = along(o, oa, d + 1);
             if (Math.hypot(x1 - x2, z1 - z2) >= halfAtS(i, ia ? d + 1 : ELEN[i] - d - 1) + halfAtS(o, oa ? d + 1 : ELEN[o] - d - 1) + 1.8) break;
@@ -1205,6 +1211,7 @@ export async function buildPasirRisCourse(
         const atDeck = (jE[j] ?? []).some((t) => elevated[t]);
         let mateL = s;
         let pt = false;
+        let take = false, keep = false;
         if (oneLine && !elevated[i] && !elevated[o]) {
           // (To the point, however far along it lies, leaving 10 m of each
           // road beyond it to climb or fall in: 40% of the shorter road left
@@ -1215,11 +1222,31 @@ export async function buildPasirRisCourse(
             if (ia && d + 1 > ptA[i]) (ptA[i] = d + 1), (ptMateA[i] = o);
             else if (!ia && d + 1 > ptB[i]) (ptB[i] = d + 1), (ptMateB[i] = o);
           }
+          else if (!atDeck && Math.min(limI, limO) < 80) {
+            // (A point too far along the shorter of the two to hold both
+            // to it, 10 m short of its far end: the longer takes the
+            // shorter's height to the point, all of it, and eases back to
+            // its own beyond; the shorter keeps its own, held at its far
+            // end beside a road of its own. Left each on the hills under
+            // its own middle, a ramp falling with the hillside stood
+            // 0.2 m under the road it leaves at the point and 0.45 m
+            // within 3 m, and the island's tip between them crumpled: the
+            // Loyang block, road 1652 beside 998, -114.7,-29.8.)
+            // (Only a point the two truly part at, on the shorter road, 15 m
+            // long or more: not a piece of a junction's paving.)
+            const lim2 = Math.min(80, Math.max(limI, limO));
+            const dd = toPoint(lim2);
+            const short = limO < limI ? o : i;
+            if (dd < lim2 && dd >= Math.min(limI, limO) && dd + 1 < ELEN[short] && ELEN[short] >= 15) {
+              if (short === o) (take = true), (mateL = dd + 1);
+              else (keep = true), (mateL = dd + 1);
+            }
+          }
         }
         // Two roads on the ground (or ramps) share one height where they
         // overlap (see relAlong); beside a flyover deck, a road stays level.
         if (!elevated[i] && !elevated[o]) {
-          mates[i].push({ o, ia, oa, L: mateL, pt });
+          mates[i].push({ o, ia, oa, L: mateL, pt, take, keep });
           // (A road running through the joint as one strip stays level
           // beside a road that leaves it there, for as far as that road is
           // level: out to its mouth. The two are one surface until then.)
@@ -1378,13 +1405,37 @@ export async function buildPasirRisCourse(
    * the other), easing back to their own beyond, over a stretch long enough
    * to keep within MAX_GRADE.
    */
-  const relAlong = (i: number, s: number) => {
+  let takeDepth = 0;
+  const relAlong = (i: number, s: number): number => {
     const r = relOwn(i, s);
     if (!mates[i].length || held(i)) return r;
     const under = groundUnder;
     let sum = 0;
     let w = 0;
     for (const m of mates[i]) {
+      // (The other takes this one's height to the point: this one keeps its own.)
+      if (m.keep) continue;
+      if (m.take) {
+        // (The other's height at the point, all of it, the hills under
+        // each counted; beyond, what it took then, eased away over as far
+        // as a ramp takes to climb it.)
+        const d = m.ia ? s : ELEN[i] - s;
+        const dd = Math.min(d, m.L);
+        const so = m.oa ? dd : ELEN[m.o] - dd, si = m.ia ? dd : ELEN[i] - dd;
+        if (so < 0 || so > ELEN[m.o] || takeDepth) continue;
+        const [xi, zi] = along(i, true, si);
+        const [xo, zo] = along(m.o, true, so);
+        takeDepth++;
+        const yo = relAlong(m.o, so) + roadBase(m.o, so, xo, zo);
+        takeDepth--;
+        const delta = yo - roadBase(i, si, xi, zi) - relOwn(i, si);
+        const fade = Math.min(60, Math.max(12, (1.5 * Math.abs(delta)) / RAMP_GRADE));
+        const t = (1 - smoothstep(m.L, m.L + fade, d)) * smoothstep(0, 12, ELEN[i] - d);
+        if (t <= 0) continue;
+        sum += t * delta;
+        w += t;
+        continue;
+      }
       // (One held down under a flyover keeps its height, and where the two
       // share one height to an island's point (pt) the road beside it takes
       // it, all of it: left out, the two parted 0.16 m apart at the point.)
