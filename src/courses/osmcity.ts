@@ -1629,9 +1629,16 @@ export async function buildPasirRisCourse(
     if ((oa ? ptMateA[o] : ptMateB[o]) !== i) return jBase[j];
     // (Not a road held into where it lies on another from its far end: the
     // two share one surface there, and the hills under the pair's middle
-    // stood it 17 cm off the other where the joint's height left it 14.)
+    // stood it 17 cm off the other where the joint's height left it 14.
+    // Only where its far joint stands at about this one's height, though:
+    // otherwise it climbs to that joint across the stretch anyway, and held
+    // at this joint's height it stood 0.47 m under the road it was held to
+    // and 0.58 m under the one it lies on (the Loyang block, -118.5,-23.5,
+    // road 998: joints 0.57 m apart on a slope), and the higher roads'
+    // sides stood on its lanes as a grey fin.)
     const hold = fromA ? ptA[i] : ptB[i];
-    if (mates[i].some((m) => m.ia !== fromA && !m.pt && ELEN[i] - m.L < hold)) return jBase[j];
+    const far = fromA ? edges[i].b : edges[i].a;
+    if (Math.abs(jBase[far] - jBase[j]) < 0.25 && mates[i].some((m) => m.ia !== fromA && !m.pt && ELEN[i] - m.L < hold)) return jBase[j];
     // (Its own height across the joint's paving only: held level on past it
     // beside a road it is one surface with, as far as that road's mouth,
     // a road on a hillside stood 1.2 m off the ground at its end.)
