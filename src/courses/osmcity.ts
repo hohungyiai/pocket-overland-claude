@@ -1233,11 +1233,15 @@ export async function buildPasirRisCourse(
             // within 3 m, and the island's tip between them crumpled: the
             // Loyang block, road 1652 beside 998, -114.7,-29.8.)
             // (Only a point the two truly part at, on the shorter road, 15 m
-            // long or more: not a piece of a junction's paving.)
+            // long or more: not a piece of a junction's paving. And not where
+            // either runs through the joint as one strip: the strip keeps its
+            // own height there (see relAlong); taking a 15 m slip road's
+            // height, Upper Changi Road East kinked 4.7% at its joint,
+            // 1787.1,2114.)
             const lim2 = Math.min(80, Math.max(limI, limO));
             const dd = toPoint(lim2);
             const short = limO < limI ? o : i;
-            if (dd < lim2 && dd >= Math.min(limI, limO) && dd + 1 < ELEN[short] && ELEN[short] >= 15) {
+            if (dd < lim2 && dd >= Math.min(limI, limO) && dd + 1 < ELEN[short] && ELEN[short] >= 15 && thruJoint(i, j) === undefined && thruJoint(o, j) === undefined) {
               if (short === o) (take = true), (mateL = dd + 1);
               else (keep = true), (mateL = dd + 1);
             }
