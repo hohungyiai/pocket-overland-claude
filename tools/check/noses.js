@@ -152,7 +152,7 @@ window.__checkNoseKerbFaces = () => {
 // The upright faces (walls, kerbs' sides) about the noses, on a 1 m grid:
 // wallBetween(p, q, lo, hi) is whether one stands across the step from p to
 // q, from no higher than lo up to no lower than hi.
-const UPRIGHT_KINDS = ['deck', 'lawnWall', 'kerbSide'];
+const UPRIGHT_KINDS = ['deck', 'lawnWall', 'kerbSide', 'roadSide', 'kerbFoot'];
 window.__noseWalls = () => {
   if (window.__noseW) return window.__noseW;
   const segs = [];

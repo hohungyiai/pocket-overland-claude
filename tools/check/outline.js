@@ -212,8 +212,35 @@ window.__checkKerbLoops = (all = false, STEP = 0.02, PLAIN = 0.5) => {
     }
   });
   const shared = (k, e) => (byEdge.get(ek(e)) ?? []).some((o) => o.k !== k && Math.abs(o.y - (e[1] + e[4]) / 2) <= STEP);
+  // (Nor where other open edges lie along it, end to end, at its height:
+  // a kerb drawn in two strips, its lip and the rest, meets one drawn whole
+  // on two edges, 0.15 and 0.23 m, along the whole one's 0.38. Read as
+  // ends, the whole piece's sides between them were taken for a cap, at
+  // -111.4,0.38 at LG, 29 Nov.)
+  const EG = new Map();
+  meshes.forEach(({ E }) => E.forEach((e) => {
+    for (let a = Math.floor(Math.min(e[0], e[3])); a <= Math.floor(Math.max(e[0], e[3])); a++)
+      for (let b = Math.floor(Math.min(e[2], e[5])); b <= Math.floor(Math.max(e[2], e[5])); b++) (EG.get(a * 100003 + b) ?? EG.set(a * 100003 + b, []).get(a * 100003 + b)).push(e);
+  }));
+  const covered = (e) => {
+    const L = Math.hypot(e[3] - e[0], e[5] - e[2]);
+    if (L < 1e-3) return false;
+    const ux = (e[3] - e[0]) / L, uz = (e[5] - e[2]) / L;
+    return [0.1, 0.3, 0.5, 0.7, 0.9].every((f) => {
+      const x = e[0] + (e[3] - e[0]) * f, z = e[2] + (e[5] - e[2]) * f, y = e[1] + (e[4] - e[1]) * f;
+      return (EG.get(Math.floor(x) * 100003 + Math.floor(z)) ?? []).some((g) => {
+        if (g === e) return false;
+        const l = Math.hypot(g[3] - g[0], g[5] - g[2]);
+        if (l < 1e-3 || Math.abs(((g[3] - g[0]) * ux + (g[5] - g[2]) * uz) / l) < 0.995) return false;
+        const t = ((x - g[0]) * (g[3] - g[0]) + (z - g[2]) * (g[5] - g[2])) / (l * l);
+        if (t < -1e-3 || t > 1 + 1e-3) return false;
+        const px = g[0] + (g[3] - g[0]) * t, pz = g[2] + (g[5] - g[2]) * t;
+        return Math.hypot(px - x, pz - z) < 0.003 && Math.abs(g[1] + (g[4] - g[1]) * t - y) <= STEP;
+      });
+    });
+  };
   for (const { k, pos, idx, E: E0 } of meshes) {
-    const E = E0.filter((e) => !shared(k, e));
+    const E = E0.filter((e) => !shared(k, e) && !covered(e));
     // (Each corner's open edges, to tell a cap from a side.)
     const byV = new Map();
     const vk = (x, z) => `${Math.round(x * 1000)},${Math.round(z * 1000)}`;
@@ -399,7 +426,7 @@ window.__checkUprightsInKerb = (all = false, OUT = 0.02) => {
         return false;
       });
       const seen = uprightSeen(x, z);
-      if (r > OUT && !flush && !seen) pts.push({ x: +x.toFixed(2), z: +z.toFixed(2), out: +r.toFixed(2), value: +r.toFixed(2) });
+      if (r > OUT && !flush && !seen) pts.push({ x: +x.toFixed(2), z: +z.toFixed(2), out: +r.toFixed(2), value: +r.toFixed(2), lo: +lo.toFixed(2), hi: +hi.toFixed(2) });
     }
   }
   const bad = F.places(pts, 2);
@@ -896,6 +923,12 @@ window.__checkParapetDrop = (all = false) => {
       for (const o of [-0.6, -0.3, 0.3, 0.6])
         if (F.flatAt(c.x + nx * o, c.z + nz * o).some((q) => Math.abs(q.h - road) < 0.15)) beside = true;
       if (!beside) continue;
+      // (Its top level with a road's beside it: that road's own wall down
+      // to the lower one, rule B3, not a parapet over it. Two roads side by
+      // side 0.5 m apart before the Loyang nose, -116.3,-18.2, 29 Nov.)
+      let held = false;
+      for (const o of [-0.3, 0.3]) if (F.flatAt(c.x + nx * o, c.z + nz * o).some((q) => q.kind === 'road' && Math.abs(q.h - c.hi) < 0.05)) held = true;
+      if (held) continue;
       n++;
       const drop = road - Math.min(g(0.6), g(1.6), g(-0.6), g(-1.6));
       if (drop < 0.45) bad.push({ x: +c.x.toFixed(1), z: +c.z.toFixed(1), value: +(c.hi - c.lo).toFixed(2), what: `parapet ${(c.hi - c.lo).toFixed(2)} m tall over a fall of ${drop.toFixed(2)} m` });

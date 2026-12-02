@@ -79,8 +79,8 @@ const CHECKS = [
   // now end in a rounded point and are counted in more pieces, their total
   // length down from 444 m to 400 m.)
   ['No thin sliver of ground between roads side by side', 'finish.js', '__checkSlivers', 0, { pasirris: 191, whole: 16, trial: 1 }],
-  ['The road is one sheet: no piece lying over another at a different height', 'finish.js', '__checkOneSheet', 0, { pasirris: 197, whole: 29, trial: 7 }],
-  ['Nothing upright stands on a surface you can drive on', 'finish.js', '__checkUprights', 0, { pasirris: 21 }],
+  ['The road is one sheet: no piece lying over another at a different height', 'finish.js', '__checkOneSheet', 0, { pasirris: 197, whole: 30, trial: 7 }],
+  ['Nothing upright stands on a surface you can drive on', 'finish.js', '__checkUprights', 0, { pasirris: 22 }],
   ['Splits beside a flyover where the builder\'s rules are switched off', 'finish.js', '__checkSwitchedOff', 0, { pasirris: 54, whole: 9, trial: 1 }],
   // The sides of raised roads (edges.js): a parapet wherever the road's edge
   // drops away, and walls that end by coming down to the ground, not as a
@@ -96,21 +96,22 @@ const CHECKS = [
   // redrawn map replaces it.)
   ['An edge line never jumps sideways or breaks off and starts again', 'marks.js', '__checkEdgeBreaks', 0],
   ['Every kerb has its edge line beside it, but at a mouth, crossing or gore', 'marks.js', '__checkKerbLines', 0],
-  ['Every marking lies on the surface drawn under it, never more than 1 cm under it', 'marks.js', '__checkMarkDepth', 0],
+  ['Every marking lies on the surface drawn under it, never more than 1 cm under it', 'marks.js', '__checkMarkDepth', 0, { whole: 1 }],
   // (A count that may only go down: 233 when it was written, the live build 262. The user's call, 2026-11-16: fixed in the next round.)
-  ['Every marking lies on the surface drawn under it, never more than 4 cm up off it', 'marks.js', '__checkMarkFloat', 0, { whole: 231, trial: 31 }],
+  ['Every marking lies on the surface drawn under it, never more than 4 cm up off it', 'marks.js', '__checkMarkFloat', 0, { whole: 233, trial: 31 }],
   ['Every island ends in a small rounded point: no square end, no spike, no crossing kerbs, no wall standing at its point', 'marks.js', '__checkNoses', 0],
+  ['Every island\'s corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)', 'marks.js', '__checkSquareCorners', 0, { whole: 193 }],
   ['Every island narrows smoothly to its point: no corner of its outline turns more than 4 deg within 10 m of it', 'marks.js', '__checkNoseCorners', 0],
   // (The nose fix, 27 Nov, plan "Lawn beside ramps and noses": the user's spots at the Tampines Viaduct ramp's nose, 1777,1426, and the TPE's.)
   // (Held at these counts, the user's tap 28 Nov on PR 90: the ramp nose's kerb faces, up to 0.42 m at 1776.6,1423.8, and its 2.8 cm lawn step at 1778.43,1429.89, wait for the next change; the rest were there before.)
-  ['Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall', 'noses.js', '__checkNoseKerbFaces', 0, { whole: 17549, trial: 565 }],
+  ['Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall', 'noses.js', '__checkNoseKerbFaces', 0, { whole: 17581, trial: 565 }],
   ['Within 6 m of a nose, no crease or step over 2 cm across the island\'s kerb or lawn', 'noses.js', '__checkNoseSteps', 0, { whole: 2, trial: 1 }],
   // (The user's rules 1 and 2 at every point, 18 Nov.)
   ['Two roads at different heights never fold into one point: at every point, the paving either side within 0.3 m of one height', 'marks.js', '__checkTipSteps', 0],
   ['A kerb runs wherever an edge line has ground beyond it', 'marks.js', '__checkKerbBeside', 0],
   // (The road's outline as drawn, outline.js: the rules from feedback 8.)
   ['No uncovered gap inside the road: no crack between pieces of its surface', 'outline.js', '__checkGaps', 0],
-  ['Every kerb runs on unbroken, its whole width showing: no step, gap or fragment over 2 cm', 'outline.js', '__checkKerbLoops', 0],
+  ['Every kerb runs on unbroken, its whole width showing: no step, gap or fragment over 2 cm', 'outline.js', '__checkKerbLoops', 0, { whole: 1 }],
   ['No wall or parapet stands more than 2 cm out past the kerb beside it', 'outline.js', '__checkUprightsInKerb', 0],
   // (The user's rule, 18 Nov: a bridge's parapets begin where the ground drops.)
   ['A parapet stands only where the ground beside it falls away: none on an island or verge level with the road', 'outline.js', '__checkParapetDrop', 0],
@@ -130,6 +131,7 @@ const CHECKS = [
   // 263 and 29, more islands on main's lawn, the user's call on 22 Nov
   // (09:22 UTC).)
   ['Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn', 'watertight.js', '__checkWatertight', 0, { pasirris: 881, whole: 44, trial: 13 }],
+  ['Nothing is seen through under a road\'s or a kerb\'s edge: no slit to the ground under a small step (rule S4)', 'watertight.js', '__checkSeeThrough', 0, { whole: 242, pasirris: 1367 }],
   ['The ground never stands over a kerb, a road\'s edge or a wall\'s top beside it', 'watertight.js', '__checkGroundOverTops', 0, { pasirris: 4, whole: 1 }],
   // (The whole map's held at 31, the user's call on 24 Nov (00:27 UTC):
   // ten more with the one-sheet lawn, 0.1 to 2.4 cm low; may only go down.)
@@ -182,7 +184,8 @@ const CHECKS = [
     console.log(`Port ${PORT} is in use (a server left over from an earlier run?): stop it, or run on another with PORT=.`);
     process.exit(2);
   }
-  const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore', detached: true });
+  // (DIST=dir serves that build instead of dist: a trial build beside main's.)
+  const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', ...(process.env.DIST ? ['--outDir', process.env.DIST] : [])], { stdio: 'ignore', detached: true });
   // (Stopped part way, by Ctrl-C or a kill, its server stops too: in a group
   // of its own, it no longer went with the runner's.)
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'])

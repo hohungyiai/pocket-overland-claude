@@ -46,7 +46,9 @@ window.__watertightIndex = () => {
     for (const [kind, r] of Object.entries(accs)) {
       if (!r || !r.idx) continue;
       const top = TOPS.includes(kind);
-      if (!top && kind !== 'deck' && kind !== 'kerbSide' && kind !== 'lawnWall') continue;
+      // (roadSide, kerbFoot: faces down a road's or a kerb's edge, in meshes
+      // of their own since 29 Nov: see MAT.roadSide in osmcity.ts.)
+      if (!top && kind !== 'deck' && kind !== 'kerbSide' && kind !== 'lawnWall' && kind !== 'roadSide' && kind !== 'kerbFoot') continue;
       const { pos, idx } = r;
       for (let q = 0; q < idx.length; q += 3) {
         const a = idx[q] * 3, b = idx[q + 1] * 3, c = idx[q + 2] * 3;
@@ -196,6 +198,62 @@ window.__checkWatertight = (all = false) => {
     }
   }
   const bad = F.places(pts, 4);
+  return { samples: n, bad: bad.length, worst: all ? bad : bad.slice(0, 40), unit: 'm' };
+};
+
+// __checkSeeThrough: the user's rule S4, nothing seen through under a road's
+//   or a kerb's edge. Wherever a top surface's open edge stands more than
+//   8 cm over the surface just past it, and nothing is drawn under the
+//   edge (no face down from it, no floor under it within its own 3 cm), the
+//   eye looking in under the edge sees the ground: the green line at the
+//   TPE's nose (29 Nov), under a kerb 8 cm proud and a road's edge 3.7 cm
+//   over the paving beside it. __checkWatertight asks only of falls over a
+//   kerb's height (0.15 m); this asks of the small ones, up to 0.4 m.
+window.__checkSeeThrough = (all = false) => {
+  const d = globalThis.__osm;
+  const F = window.__finishIndex();
+  const W = window.__watertightIndex();
+  const pts = [];
+  let n = 0;
+  for (const [x0, y0, z0, x1, y1, z1, ox, oz, kind] of W.open) {
+    if (kind !== 'road' && kind !== 'kerb') continue;
+    const L = Math.hypot(x1 - x0, z1 - z0);
+    if (L < 0.01) continue;
+    let nx = (z1 - z0) / L, nz = -(x1 - x0) / L;
+    if ((ox - x0) * nx + (oz - z0) * nz > 0) (nx = -nx), (nz = -nz);
+    const m = Math.max(1, Math.round(L / 0.25));
+    for (let s = 0; s < m; s++) {
+      const t = (s + 0.5) / m;
+      const x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
+      if (x < d.WB.minX + 5 || x > d.WB.maxX - 5 || z < d.WB.minZ + 5 || z > d.WB.maxZ - 5) continue;
+      const hs = W.topsAt(x + nx * 0.03, z + nz * 0.03);
+      // (Carried on past the edge, at its height or over it.)
+      if (hs.some((h) => h >= y - 0.015 && h <= y + 2)) continue;
+      const lower = hs.filter((h) => h < y - 0.015);
+      if (!lower.length) continue;
+      const below = Math.max(...lower);
+      if (y - below > 0.4) continue;
+      n++;
+      // (Over 8 cm only. A kerb's lip, 3 cm over the road by design, stands
+      // up to 6 cm over the paving 2.5 cm under a strip: at the good noses,
+      // E85 -788.8,1007.0, W140 -2658.8,-2311.2, W74 -417.4,-101.7, seen
+      // from 0.6 m and 3 m off it reads as the kerb's own dark line, no
+      // ground in it. The TPE's nose showed green at 19 cm, 1328.1,565.1.)
+      if (y - below <= 0.08) continue;
+      // (A face down from the edge to what lies past it.)
+      const iv = W.facesNear(x, z, 0.05).sort((a, b) => b[1] - a[1]);
+      let at = y - 0.01;
+      for (const [lo, hi] of iv) {
+        if (hi < at - 0.01) break;
+        at = Math.min(at, lo);
+      }
+      if (at <= below + 0.01) continue;
+      // (Or a floor under the edge, within reach of what lies past it.)
+      if (W.topsAt(x - nx * 0.03, z - nz * 0.03).some((h) => h < y - 0.01 && h >= below - 0.05)) continue;
+      pts.push({ x: +x.toFixed(2), z: +z.toFixed(2), y: +y.toFixed(2), value: +(y - below).toFixed(3), kind });
+    }
+  }
+  const bad = F.places(pts, 1);
   return { samples: n, bad: bad.length, worst: all ? bad : bad.slice(0, 40), unit: 'm' };
 };
 

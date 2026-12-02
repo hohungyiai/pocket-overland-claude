@@ -682,3 +682,46 @@ window.__checkTipSteps = (all = false) => {
   const pl = F.places(bad, 2);
   return { samples: n, bad: pl.length, worst: all ? pl : pl.slice(0, 40), unit: 'm' };
 };
+
+// Every island's corner is rounded (the user's rule S1, one rounded kerb;
+// the reviewer's ask, 28 Nov: an end-shape check that fails at E120-136,
+// -3306.0,-3243.4, and E103, -1524.3,265.5, on main, their ends square in
+// pictures): no corner of a kerbed outline turns more than 45 deg round the
+// grass at one point. A wide end cut off in two or three corners, over
+// 2.5 m across, is missed by __checkNoses, which reads ends half a turn
+// within 2.5 m.
+window.__checkSquareCorners = (all = false, MAX = 45) => {
+  const d = globalThis.__osm;
+  if (!d.oneLine) return { samples: 0, bad: 0, worst: [], unit: 'deg' };
+  const TILE = 200;
+  const pts = [];
+  let n = 0;
+  const cross = (ax, az, bx, bz) => ax * bz - az * bx;
+  for (const k of d.farTiles()) {
+    const [ix, iz] = k.split(',').map(Number);
+    const x0 = ix * TILE, z0 = iz * TILE;
+    const own = (x, z) => x >= x0 && x < x0 + TILE && z >= z0 && z < z0 + TILE;
+    for (const g of d.outlineRingsNear(x0 + TILE / 2, z0 + TILE / 2, 1e9)) {
+      const R = g.corner.filter((p, i, all) => Math.hypot(p[0] - all[(i + all.length - 1) % all.length][0], p[1] - all[(i + all.length - 1) % all.length][1]) > 0.01);
+      const N = R.length;
+      if (N < 3) continue;
+      let A = 0;
+      for (let i = 0; i < N; i++) A += cross(R[i][0], R[i][1], R[(i + 1) % N][0], R[(i + 1) % N][1]);
+      const sg = (g.hole ? A > 0 : A < 0) ? 1 : -1;
+      for (let i = 0; i < N; i++) {
+        const a = R[(i + N - 1) % N], b = R[i], c = R[(i + 1) % N];
+        if (!own(b[0], b[1])) continue;
+        const ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1];
+        // (Pieces under 5 cm either side: a corner of the rounding itself.)
+        if (Math.hypot(ux, uz) < 0.05 || Math.hypot(vx, vz) < 0.05) continue;
+        const t = (Math.atan2(cross(ux, uz, vx, vz), ux * vx + uz * vz) * sg * 180) / Math.PI;
+        if (t <= 0) continue;
+        if (!d.outlineAt(b[0], b[1], 0.6).some((q) => q.kerb)) continue;
+        n++;
+        if (t > MAX) pts.push({ x: +b[0].toFixed(1), z: +b[1].toFixed(1), value: +t.toFixed(0), what: `corner ${t.toFixed(0)} deg` });
+      }
+    }
+  }
+  const pl = window.__finishIndex().places(pts, 1);
+  return { samples: n, bad: pl.length, worst: all ? pl : pl.slice(0, 40), unit: 'deg' };
+};

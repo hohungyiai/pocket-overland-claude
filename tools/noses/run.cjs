@@ -29,7 +29,7 @@ const PORT = +(process.env.PORT || 4371);
 // The nose, wall and island checks (rules S1-S6, B3, N): by their names in run.cjs.
 const ONLY =
   process.env.ONLY ||
-  'square stub|kerb face stands|crease or step over 2 cm|lawn has no fold|parapet|top edge over a fall|past the kerb|gap|island ends|narrows smoothly|fold into one point|kerb runs|Every kerb|hole in its lawn|one flat lawn|never lower than the road|grass stays inside|stands over a kerb';
+  'square stub|kerb face stands|crease or step over 2 cm|lawn has no fold|parapet|top edge over a fall|past the kerb|gap|island ends|narrows smoothly|fold into one point|kerb runs|Every kerb|hole in its lawn|one flat lawn|never lower than the road|grass stays inside|stands over a kerb|seen through|corner is rounded';
 
 // The 200 m tiles within NEAR + 20 m of a case: the checks run there only.
 const TILES = [
@@ -97,12 +97,25 @@ const runShard = (i) =>
   if (arg('write-baseline')) {
     const b = {};
     for (const [id, r] of Object.entries(report)) b[id] = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.n]));
+    // (And how much each check read: see the blind-check test below.)
+    b._samples = Object.fromEntries(checks.filter((c) => !c.crashed).map((c) => [c.name, c.samples]));
     fs.writeFileSync(BASE, JSON.stringify(b, null, 1) + '\n');
     console.log(`baseline written: ${BASE}`);
   }
   const base = fs.existsSync(BASE) ? JSON.parse(fs.readFileSync(BASE, 'utf8')) : {};
   let failed = checks.some((c) => c.crashed);
   for (const ch of checks.filter((c) => c.crashed)) console.log(`FAIL  ${ch.name}: the page crashed`);
+  // (A check that reads far less than it did on main has gone blind, not
+  // got better: the island checks know a kerb by its width across, and
+  // with every kerb drawn in two strips they read 3,697 kerbs on the
+  // whole map, not 427,962, and passed for want of any, 29 Nov. Under
+  // 90% of main's samples fails.)
+  for (const ch of checks) {
+    const was = base._samples?.[ch.name];
+    if (ch.crashed || !(was > 0) || ch.samples >= 0.9 * was) continue;
+    failed = true;
+    console.log(`FAIL  BLIND ${ch.name}: read ${ch.samples} samples, main read ${was}`);
+  }
   for (const c of CASES) {
     const r = report[c.id];
     const b = base[c.id] ?? {};

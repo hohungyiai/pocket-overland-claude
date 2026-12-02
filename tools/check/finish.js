@@ -384,9 +384,17 @@ window.__checkUprights = (all = false) => {
     const l = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
     const nx = (s.z1 - s.z0) / l, nz = -(s.x1 - s.x0) / l;
     // (Asphalt between the sheet's foot and 30 cm below its top.)
+    // (Not where another road runs over it under 1.5 m up: no one drives
+    // there. Rule B3, a raised road's own wall down to the road beside it,
+    // -122.2,-20.9: that road's paving ran on 0.2-0.8 m under the raised
+    // one's edge, hidden, and the wall stood on it. A wall out in a lane
+    // with nothing over it still counts.)
     const foot = (f) => {
-      const sp = F.asphaltSpan(mx + nx * f * 0.3, mz + nz * f * 0.3, (s.lo + s.hi) / 2 - 0.1, (s.hi - s.lo) / 2 - 0.1);
-      return sp ? sp[0] : NaN;
+      const x = mx + nx * f * 0.3, z = mz + nz * f * 0.3;
+      const sp = F.asphaltSpan(x, z, (s.lo + s.hi) / 2 - 0.1, (s.hi - s.lo) / 2 - 0.1);
+      if (!sp) return NaN;
+      const over = F.asphaltSpan(x, z, sp[0] + 0.8, 0.7);
+      return over && over[1] > sp[0] + 0.1 ? NaN : sp[0];
     };
     const a = foot(1), b = foot(-1);
     if (Math.abs(a - b) < 0.4) pts.push({ x: +mx.toFixed(1), z: +mz.toFixed(1), y: +s.lo.toFixed(1), value: +(s.hi - Math.min(a, b)).toFixed(2) });
