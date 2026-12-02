@@ -12606,6 +12606,7 @@ export async function buildPasirRisCourse(
               // and never the stretch's two end points, which the next
               // stretch shares: moved there, the kerb stepped 8 cm where the
               // two met, at -182.84,200.10.)
+              const climbed = new Set<number>();
               for (const dir of [1, -1])
                 for (let v = dir > 0 ? j0 + 1 : j1; dir > 0 ? v <= j1 : v > j0; v += dir) {
                   const u = v - dir;
@@ -12617,7 +12618,7 @@ export async function buildPasirRisCourse(
                   // 0.46, within 3 cm, a square block at the point, -122.3,
                   // -17.9; climbing, the lower side's wall over it tapers to
                   // nothing at the point, rule S3, the kerb's side under it.)
-                  if (hK2[v] < lim && lim - hK2[v] < 0.6) hK2[v] = lim;
+                  if (hK2[v] < lim && lim - hK2[v] < 0.6) (hK2[v] = lim), climbed.add(v);
                 }
               // (Each stretch of kerb, its outer edge and its top, for the
               // island's sheet of lawn: see islandSheet.)
@@ -12684,8 +12685,19 @@ export async function buildPasirRisCourse(
                   return ti === ti ? ti + KERB_UP : NaN;
                 };
                 const lipOff = -ISLE_LIP;
-                if (!isle) strip(kerb, Q2, qc2, a, b, 0.19, 0.07, { lo, hi, off: -0.16, yAt: (j) => hK2[j], bisect: true });
-                else {
+                if (!isle) {
+                  const i0 = kerb.idx.length;
+                  strip(kerb, Q2, qc2, a, b, 0.19, 0.07, { lo, hi, off: -0.16, yAt: (j) => hK2[j], bisect: true });
+                  // (Raised to climb round a nose, its face down too, as the
+                  // kerbs in two: a whole kerb raised 6.5 cm over the lower
+                  // road beside Loyang's island, 1652, stood 13.5 cm over
+                  // it with nothing under its edge, the ground seen through
+                  // as a green line along its foot, -111.8,-41.9 to
+                  // -110.3,-49.8.)
+                  let up = false;
+                  for (let j = a; j <= b && !up; j++) up = climbed.has(j);
+                  if (up) kerbSkirt(kerb, i0, side);
+                } else {
                   const i0 = kerb.idx.length;
                   strip(kerb, Q2, qc2, a, b, (0.03 - lipOff) / 2, 0.07, { lo, hi, off: (0.03 + lipOff) / 2, yAt: (j) => hK2[j], bisect: true, yXZ });
                   strip(kerb, Q2, qc2, a, b, (0.35 + lipOff) / 2, 0.07, { lo, hi, off: (lipOff - 0.35) / 2, yAt: (j) => hK2[j], bisect: true, yXZ });
