@@ -5955,7 +5955,13 @@ export async function buildPasirRisCourse(
               const G = gores[id].ring;
               return inRingXZ(G, gx, gz) || G.some((q, n) => segDist(q, G[(n + 1) % G.length], gx, gz) < 40);
             });
-            if (!wall && inChannel && (below(xi, zi, yi) < yi - 0.45 || below(xj, zj, yj) < yj - 0.45)) continue;
+            // (Both ends over the drop: a face whose one end stands over
+            // another road's top closes the step down to it. Skipped where
+            // Loyang's slip road 998 leaves 1652 at the island's point (one
+            // end 0.456 m over the flat ground, the other over 1652 3 cm
+            // down), the ground showed through under 998's edge as a green
+            // shard on the road, -114.6,-28.45.)
+            if (!wall && inChannel && below(xi, zi, yi) < yi - 0.45 && below(xj, zj, yj) < yj - 0.45) continue;
             // (On today's map no outline lays fills under the strips. Beside
             // a wedge's paving the face stays as it is. Under a kerb (an
             // island's too) it is the kerb's side, in its colour: in the
