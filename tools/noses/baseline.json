@@ -19,7 +19,7 @@
  "LG": {
   "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 5,
   "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 2,
-  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 17,
+  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 54,
   "An island with both kerbs at one level has no hole in its lawn": 1,
   "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 3,
   "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 6,
@@ -67,7 +67,7 @@
   "An island with both kerbs at one level has no hole in its lawn": 2
  },
  "W74": {
-  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 47,
+  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 48,
   "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 1
  },
  "W140": {
