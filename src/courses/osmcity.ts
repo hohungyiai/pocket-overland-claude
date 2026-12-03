@@ -4399,8 +4399,11 @@ export async function buildPasirRisCourse(
   // slip road (N1, 1327.8,564.9), the user's six pins of 3 Dec. Behind a
   // switch: ?onepiece=0 builds it the old way.
   const ONE_NOSE = oneLine && !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('onepiece') === '0');
-  type NoseRow = { s: number; a: XZ; b: XZ; ya: number; yb: number };
-  let oneNose: { A: number; B: number; j: number; rows: NoseRow[]; yOn: (i: number, s: number, x: number, z: number) => number } | null = null;
+  type NoseRow = { s: number; a: XZ; b: XZ; ya: number; yb: number; sep: number };
+  type NoseCand = { A: number; B: number; j: number; rows: NoseRow[]; yOn: (i: number, s: number, x: number, z: number) => number };
+  let oneNose: NoseCand | null = null;
+  /** Every pair of roads out from a joint that part (stage 1 of the rollout, 3 Dec): each a nose to build. */
+  const noseCands: NoseCand[] = [];
   {
     /** Road i's drawn height at distance s along it, at (x, z). */
     const roadY = (i: number, k: number, u: number, s: number, x: number, z: number) => {
@@ -4435,7 +4438,9 @@ export async function buildPasirRisCourse(
       for (let p = 0; p < l.length; p++)
         for (let q = p + 1; q < l.length; q++) {
           const A = l[p], B = l[q];
-          if (elevated[A] !== elevated[B]) continue;
+          // (A ramp and the road it leaves: no gore, but a one-piece nose.)
+          const mixed = elevated[A] !== elevated[B];
+          if (mixed && !ONE_NOSE) continue;
           const a0 = out(A, j, 0), a1 = out(A, j, 20), b1 = out(B, j, 20);
           const va = [a1.x - a0.x, a1.z - a0.z], vb = [b1.x - a0.x, b1.z - a0.z];
           if ((va[0] * vb[0] + va[1] * vb[1]) / (Math.hypot(va[0], va[1]) * Math.hypot(vb[0], vb[1]) || 1) < COS) continue;
@@ -4445,7 +4450,7 @@ export async function buildPasirRisCourse(
           const every: NoseRow[] = [];
           let brk0 = false;
           const finish = (brk1 = false) => {
-            if (rows.length >= 2) gores.push({ ring: [...rows.map((r) => r.a), ...rows.map((r) => r.b).reverse()], rows, deck: goreDeck(A, B), A, B, brk: [brk0, brk1] });
+            if (rows.length >= 2 && !mixed) gores.push({ ring: [...rows.map((r) => r.a), ...rows.map((r) => r.b).reverse()], rows, deck: goreDeck(A, B), A, B, brk: [brk0, brk1] });
             if (rows.length) brk0 = false;
             rows = [];
           };
@@ -4467,7 +4472,7 @@ export async function buildPasirRisCourse(
             const sep = Math.hypot(pa.x - pb.x, pa.z - pb.z) - pa.h - pb.h;
             const ya = roadY(A, pa.k, pa.u, pa.s, ea[0], ea[1]);
             const yb = roadY(B, pb.k, pb.u, pb.s, eb[0], eb[1]);
-            if (ONE_NOSE && !oneNose) every.push({ s, a: ea, b: eb, ya, yb });
+            if (ONE_NOSE) every.push({ s, a: ea, b: eb, ya, yb, sep });
             // (Two roads at different levels part as one climbs: no gore.
             // Paved across up to 25 cm apart, as two roads side by side are;
             // past that, each keeps its own kerb or wall, and no nose joins
@@ -4498,6 +4503,19 @@ export async function buildPasirRisCourse(
             if (sep >= GORE) finish();
           }
           finish();
+          if (ONE_NOSE && every.length > 6) {
+            const J = j;
+            noseCands.push({
+              A,
+              B,
+              j: J,
+              rows: every,
+              yOn: (i: number, s: number, x: number, z: number) => {
+                const p = out(i, J, s);
+                return roadY(i, p.k, p.u, p.s, x, z) + ROAD_LIFT;
+              },
+            });
+          }
           // (The prototype's nose: the pair whose edges pass the TPE nose's old point.)
           if (ONE_NOSE && !oneNose && every.some((r) => Math.hypot((r.a[0] + r.b[0]) / 2 - 1327.8, (r.a[1] + r.b[1]) / 2 - 564.9) < 1.5)) {
             const J = j;
@@ -14465,6 +14483,11 @@ export async function buildPasirRisCourse(
     // found one at 1361.6,592.1 on the Tampines Viaduct, 3 Dec.)
     const fresh: number[] = [];
     for (let i = nv; i < a.pos.length / 3; i++) fresh.push(i);
+    const freshAt = new Map<number, number[]>();
+    for (const v of fresh) {
+      const c = Math.floor(a.pos[v * 3]) * 100003 + Math.floor(a.pos[v * 3 + 2]);
+      (freshAt.get(c) ?? freshAt.set(c, []).get(c)!).push(v);
+    }
     const lerpAt = (i: number, j: number, t: number, at: number) => {
       const n = a.pos.length / 3;
       // (Its x and z exactly, its height the edge's own: the road's
@@ -14477,16 +14500,36 @@ export async function buildPasirRisCourse(
       return n;
     };
     const P3 = (i: number) => [a.pos[i * 3], a.pos[i * 3 + 1], a.pos[i * 3 + 2]];
-    for (let pass = 0, split = 1; split && pass < 12; pass++) {
+    // (At most four splits a new corner, in all: a corner on the line of a
+    // flat sliver's three sides split it without end, at 188,-465, 3 Dec.)
+    let budget = 4 * fresh.length;
+    for (let pass = 0, split = 1; split && pass < 12 && budget > 0; pass++) {
       split = 0;
-      for (let t = 0; t + 2 < idx.length; t += 3) {
+      for (let t = 0, T = idx.length; t + 2 < T && budget > 0; t += 3) {
+        {
+          const P0 = P3(idx[t]), P1 = P3(idx[t + 1]), P2 = P3(idx[t + 2]);
+          if (Math.abs((P1[0] - P0[0]) * (P2[2] - P0[2]) - (P1[2] - P0[2]) * (P2[0] - P0[0])) < 1e-7) continue;
+        }
         for (let k = 0; k < 3; k++) {
           const i = idx[t + k], j = idx[t + ((k + 1) % 3)], o = idx[t + ((k + 2) % 3)];
           const A = P3(i), B = P3(j);
           const dx = B[0] - A[0], dz = B[2] - A[2], L2 = dx * dx + dz * dz;
           if (L2 < 1e-8 || Math.max(A[0], B[0]) < bb[0] - 1 || Math.min(A[0], B[0]) > bb[2] + 1 || Math.max(A[2], B[2]) < bb[1] - 1 || Math.min(A[2], B[2]) > bb[3] + 1) continue;
           let hit = -1, ht = 0;
-          for (const v of fresh) {
+          // (Only the new corners near the edge: bucketed a metre square.)
+          const near: number[] = [];
+          const L = Math.sqrt(L2), seen = new Set<number>();
+          for (let q = 0; q <= Math.ceil(L); q++) {
+            const x = A[0] + (dx * Math.min(q, L)) / L, z = A[2] + (dz * Math.min(q, L)) / L;
+            for (let a2 = -1; a2 <= 1; a2++)
+              for (let b2 = -1; b2 <= 1; b2++) {
+                const c = (Math.floor(x) + a2) * 100003 + Math.floor(z) + b2;
+                if (seen.has(c)) continue;
+                seen.add(c);
+                for (const v of freshAt.get(c) ?? []) near.push(v);
+              }
+          }
+          for (const v of near) {
             if (v === i || v === j) continue;
             const px = a.pos[v * 3] - A[0], pz = a.pos[v * 3 + 2] - A[2];
             const u = (px * dx + pz * dz) / L2;
@@ -14501,6 +14544,7 @@ export async function buildPasirRisCourse(
           idx.splice(t, 3, i, m, o);
           idx.push(m, j, o);
           split = 1;
+          budget--;
           break;
         }
       }
@@ -14510,58 +14554,86 @@ export async function buildPasirRisCourse(
   const NOSE_PAD = 0.6;
   const NOSE_GONE: AccKey[] = ['kerb', 'kerbSide', 'kerbFoot', 'lawn', 'lawnWall', 'roadSide', 'deck', 'yellow'];
   type NoseBuilt = { tile: string; road: NosePiece[]; zone: NosePiece[]; add: Map<AccKey, Acc>; surf: Acc; info: Record<string, unknown>; welds: XZ[] };
-  let noseBuilt: NoseBuilt | null | undefined;
+  /** Each candidate's nose once built (null where it fell back), by its index in noseCands. */
+  const noseBuiltAt = new Map<number, NoseBuilt | null>();
+  const noseWhyAt = new Map<number, string>();
   /** (Why the nose was not built, where it was not: it falls back to the old pieces.) */
   let noseWhy = '';
-  const noseTile = () => (oneNose ? tileKey(1327.8, 564.9) : '');
-  /** The nose's shape and pieces, from its rows (and the old verge's grass at the far end, read off the tile's accs before the cut). */
-  const buildNose = (accs: Map<AccKey, Acc>): NoseBuilt | null => {
-    const N = oneNose;
-    if (!N) return null;
+  /** The tile each candidate's point lies in, and the candidates in each tile. */
+  let noseTiles: Map<string, number[]> | null = null;
+  const nosesIn = (k: string) => {
+    if (!noseTiles) {
+      noseTiles = new Map();
+      noseCands.forEach((N, id) => {
+        const S = noseShape(N);
+        if (S.why) return void noseWhyAt.set(id, S.why);
+        const r = N.rows[S.ic];
+        const t = tileKey((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2);
+        (noseTiles!.get(t) ?? noseTiles!.set(t, []).get(t)!).push(id);
+      });
+    }
+    return noseTiles.get(k) ?? [];
+  };
+  /**
+   * Where a pair of roads' nose lies along its rows: the lower road (L),
+   * each row's width straight across to the higher road's edge (negative
+   * where the edges have crossed over: the two roads still overlap), the
+   * point (ic: where it is first 0.5 m across, room for a rounded kerb,
+   * counted back from the far end) and the far end (ie: GORE across, where
+   * the verge's own pieces carry on).
+   */
+  const noseShape = (N: NoseCand) => {
     const R = N.rows;
-    // (Counted both ways from the row nearest the old point: before it, the
-    // two roads overlap, their edges crossed over.)
-    let i0 = 0;
-    R.forEach((r, q) => {
-      const d = (p: NoseRow) => Math.hypot((p.a[0] + p.b[0]) / 2 - 1327.8, (p.a[1] + p.b[1]) / 2 - 564.9);
-      if (d(r) < d(R[i0])) i0 = q;
-    });
     let most = R[0];
     for (const r of R) if (Math.abs(r.yb - r.ya) > Math.abs(most.yb - most.ya)) most = r;
     const lowA = most.ya <= most.yb;
-    const iL = lowA ? N.A : N.B, iH = lowA ? N.B : N.A;
-    // Straight across from each point of the lower road's edge to the
-    // higher's (the rows pair points the same distance out along each
-    // road, which here lie up to 0.7 m apart along the island: across a
-    // row, the island read 1.0 m wide where it is 0.68).
     const Lc = R.map((r) => (lowA ? r.a : r.b)), Hc = R.map((r) => (lowA ? r.b : r.a));
     const yHc = R.map((r) => (lowA ? r.yb : r.ya));
     const across = (q: number) => {
       const p = Lc[q];
-      let best = { d: Infinity, P: Hc[q], y: yHc[q], s: R[q].s };
+      let best = { d: Infinity, P: Hc[q], y: yHc[q], s: R[q].s, side: 0 };
       for (let k = Math.max(0, q - 30); k + 1 < Math.min(R.length, q + 31); k++) {
         const A0 = Hc[k], A1 = Hc[k + 1];
         const dx = A1[0] - A0[0], dz = A1[1] - A0[1], l2 = dx * dx + dz * dz || 1;
         const t = Math.max(0, Math.min(1, ((p[0] - A0[0]) * dx + (p[1] - A0[1]) * dz) / l2));
         const P: XZ = [A0[0] + dx * t, A0[1] + dz * t];
         const d = Math.hypot(P[0] - p[0], P[1] - p[1]);
-        if (d < best.d) best = { d, P, y: lerp(yHc[k], yHc[k + 1], t), s: lerp(R[k].s, R[k + 1].s, t) };
+        if (d < best.d) best = { d, P, y: lerp(yHc[k], yHc[k + 1], t), s: lerp(R[k].s, R[k + 1].s, t), side: Math.sign(dx * (p[1] - A0[1]) - dz * (p[0] - A0[0])) };
       }
       return best;
     };
-    const wAt = R.map((_, q) => across(q).d);
-    // (The point: where the island is first 0.5 m across, room for a
-    // rounded kerb. The far end: 1.5 m across, where the old verge's
-    // pieces carry on.)
-    let ic = -1;
-    for (let q = i0; q >= 0 && wAt[q] >= 0.5; q--) ic = q;
-    let ie = -1;
-    for (let q = Math.max(0, ic); q < R.length; q++)
-      if (wAt[q] >= GORE) {
-        ie = q;
+    const X = R.map((_, q) => across(q));
+    // (Which side the lower road's edge lies on where they have parted: the far row.)
+    // (Parted: the roads' own lines GORE apart, edge to edge. Where they
+    // overlap, the edges facing each other cross over and lie far apart too.)
+    let far = -1;
+    for (let q = 0; q < R.length; q++)
+      if (R[q].sep >= GORE && X[q].d >= GORE) {
+        far = q;
         break;
       }
-    if (ic < 0 || ie < 0 || ie - ic < 6) return ((noseWhy = `ends ${ic} ${ie}`), null);
+    if (far < 0) return { why: 'never parts', lowA, Lc, Hc, X, ic: -1, ie: -1 };
+    const sd = X[far].side || 1;
+    const wAt = X.map((x) => (x.side === sd ? x.d : -x.d));
+    const ie = far;
+    let ic = -1;
+    for (let q = ie; q >= 0 && wAt[q] >= 0.5; q--) ic = q;
+    if (ic < 0 || ie - ic < 6) return { why: `too short: ${ic} ${ie}`, lowA, Lc, Hc, X, ic, ie };
+    // (Two roads side by side under GORE apart for more than 150 m are not a nose.)
+    if (R[ie].s - R[ic].s > 150) return { why: `too long: ${(R[ie].s - R[ic].s).toFixed(0)} m`, lowA, Lc, Hc, X, ic, ie };
+    return { why: '', lowA, Lc, Hc, X, ic, ie, wAt };
+  };
+  /** The nose's shape and pieces, from its rows (and the old verge's grass at the far end, read off the tile's accs before the cut). */
+  const buildNose = (N: NoseCand, accs: Map<AccKey, Acc>): NoseBuilt | null => {
+    const R = N.rows;
+    // (Straight across from each point of the lower road's edge to the
+    // higher's, noseShape: the rows pair points the same distance out
+    // along each road, which at the TPE lie up to 0.7 m apart along the
+    // island: across a row, the island read 1.0 m wide where it is 0.68.)
+    const S = noseShape(N);
+    if (S.why) return ((noseWhy = S.why), null);
+    const { lowA, Lc, ic, ie } = S;
+    const across = (q: number) => S.X[q];
     const rows0 = R.slice(ic, ie + 1).map((r, q) => {
       const PL = Lc[ic + q], h = across(ic + q), PH = h.P;
       const w = h.d;
@@ -14808,7 +14880,7 @@ export async function buildPasirRisCourse(
     for (let q = n - 1; q >= 1; q--) {
       const p = at(X[q].PL, X[q].u, -0.35);
       if (pastWeld(wL, p)) continue;
-      line.push([p[0], N.yOn(iL, X[q].s, p[0], p[1]) + 0.02, p[1]]);
+      line.push([p[0], X[q].yl + 0.02, p[1]]);
     }
     for (let q = 0; q <= ARC; q++) {
       const p = arcAt(r0 + 0.35, q);
@@ -14817,7 +14889,7 @@ export async function buildPasirRisCourse(
     for (let q = 1; q < n; q++) {
       const p = at(X[q].PH, X[q].u, 0.35);
       if (pastWeld(wH, p)) continue;
-      line.push([p[0], N.yOn(iH, X[q].sH, p[0], p[1]) + 0.02, p[1]]);
+      line.push([p[0], X[q].yh + 0.02, p[1]]);
     }
     if (wH) line.push([...wH.mid]);
     const welded = new Set([wL ? 0 : -1, wH ? line.length - 1 : -1]);
@@ -14851,38 +14923,61 @@ export async function buildPasirRisCourse(
         faceUp(y, k + 1, k + 2, k + 3);
       }
     }
-    const tile = noseTile();
-    const info = { edgeInfo, iL, iH, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
+    const r0w = N.rows[ic];
+    const tile = tileKey((r0w.a[0] + r0w.b[0]) / 2, (r0w.a[1] + r0w.b[1]) / 2);
+    const info = { edgeInfo, A: N.A, B: N.B, lowA, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
     // (All in one tile, or not at all: the cut and the new pieces are made per tile.)
     for (const c of zone) if (tileKey(c.bb[0], c.bb[1]) !== tile || tileKey(c.bb[2], c.bb[3]) !== tile) return ((noseWhy = `crosses tiles at ${c.bb.map((v) => v.toFixed(1))}`), null);
     return { tile, road, zone, add, surf, info, welds: [wL?.S, wH?.S].filter((w): w is XZ => !!w) };
   };
   /** The nose's pass over a far tile's accs, after its jobs: the old pieces cut away, the nose's own added. Its collider surface back. */
   const noseOver = (k: string, accs: Map<AccKey, Acc>): Acc | null => {
-    if (!oneNose || k !== noseTile()) return null;
-    if (noseBuilt === undefined) noseBuilt = buildNose(accs);
-    const nb = noseBuilt;
-    if (!nb || nb.tile !== k) return null;
-    const rd = accs.get('road');
-    // (The roads' paving cut only where it reaches 5 mm into the island:
-    // the roads' own strips end at its edges. The rest cut clean.)
-    if (rd) noseCut(rd, nb.road, 0.005);
-    for (const key of NOSE_GONE) {
-      const a = accs.get(key);
-      if (a) noseCut(a, nb.zone, 1e-4, key === 'yellow' ? nb.welds : undefined);
+    if (!ONE_NOSE) return null;
+    const ids = nosesIn(k);
+    if (!ids.length) return null;
+    // (Every nose in the tile built from its pieces before any is cut; one
+    // whose ground another's already takes falls back.)
+    const here: NoseBuilt[] = [];
+    for (const id of ids) {
+      if (!noseBuiltAt.has(id)) {
+        noseWhy = '';
+        let nb = buildNose(noseCands[id], accs);
+        if (nb && here.some((o) => o.zone.some((c) => nb!.zone.some((d) => c.bb[0] < d.bb[2] && d.bb[0] < c.bb[2] && c.bb[1] < d.bb[3] && d.bb[1] < c.bb[3] && intoPiece(d.P.map((p) => [p[0], 0, p[1]]), c, 0.01))))) {
+          noseWhy = 'overlaps another nose';
+          nb = null;
+        }
+        noseBuiltAt.set(id, nb);
+        if (!nb) noseWhyAt.set(id, noseWhy);
+      }
+      const nb = noseBuiltAt.get(id);
+      if (nb && nb.tile === k) here.push(nb);
     }
-    for (const [key, src] of nb.add) {
-      let a = accs.get(key);
-      if (!a) accs.set(key, (a = new Acc()));
-      const b = a.pos.length / 3;
-      const nv = src.pos.length / 3;
-      a.pos.push(...src.pos);
-      a.uv.push(...src.uv);
-      if (src.col.length) a.col.push(...src.col);
-      if (src.nrm.length === nv * 3 && a.nrm.length === b * 3) a.nrm.push(...src.nrm);
-      for (const i of src.idx) a.idx.push(i + b);
+    if (!here.length) return null;
+    const surf = new Acc();
+    for (const nb of here) {
+      const rd = accs.get('road');
+      // (The roads' paving cut only where it reaches 5 mm into the island:
+      // the roads' own strips end at its edges. The rest cut clean.)
+      if (rd) noseCut(rd, nb.road, 0.005);
+      for (const key of NOSE_GONE) {
+        const a = accs.get(key);
+        if (a) noseCut(a, nb.zone, 1e-4, key === 'yellow' ? nb.welds : undefined);
+      }
     }
-    return nb.surf;
+    for (const nb of here) {
+      for (const [key, src] of [...nb.add, ['surf' as AccKey, nb.surf] as const]) {
+        let a = key === ('surf' as AccKey) ? surf : accs.get(key);
+        if (!a) accs.set(key, (a = new Acc()));
+        const b = a.pos.length / 3;
+        const nv = src.pos.length / 3;
+        a.pos.push(...src.pos);
+        a.uv.push(...src.uv);
+        if (src.col.length) a.col.push(...src.col);
+        if (src.nrm.length === nv * 3 && a.nrm.length === b * 3) a.nrm.push(...src.nrm);
+        for (const i of src.idx) a.idx.push(i + b);
+      }
+    }
+    return surf;
   };
   const keepSurf = (k: string, a: Acc | undefined, lawn?: Acc, more?: Acc | null) => {
     roadSurf.delete(k);
@@ -15213,7 +15308,23 @@ export async function buildPasirRisCourse(
       crossings, medianCuts, CROSS_FROM, CROSS_W, yBoxes, boxWhy, signals: M.signals ?? [],
       // A far tile's road buffers, built off-scene (for the seam checks).
       farTiles: () => [...jobs.far.keys()],
-      oneNose: () => (noseBuilt ? noseBuilt.info : { built: noseBuilt, found: !!oneNose, why: noseWhy, rows: oneNose?.rows.map((r) => [r.s.toFixed(1), Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]).toFixed(2), (r.yb - r.ya).toFixed(3)].join(' ')) }),
+      noseSurvey: () =>
+        noseCands.map((N, id) => {
+          const S = noseShape(N);
+          const R = N.rows;
+          const at = (q: number) => (q >= 0 ? [+((R[q].a[0] + R[q].b[0]) / 2).toFixed(1), +((R[q].a[1] + R[q].b[1]) / 2).toFixed(1)] : null);
+          const dy = S.ic >= 0 ? (S.lowA ? R[S.ic].yb - R[S.ic].ya : R[S.ic].ya - R[S.ic].yb) : NaN;
+          const dyMax = Math.max(...R.map((r) => Math.abs(r.yb - r.ya)));
+          const pts = S.ic >= 0 ? R.slice(S.ic, S.ie + 1).flatMap((r) => [r.a, r.b]) : [];
+          const tiles = [...new Set(pts.map((p) => tileKey(p[0], p[1])))];
+          const near = (x: number, z: number) => Math.min(...R.map((r) => Math.hypot((r.a[0] + r.b[0]) / 2 - x, (r.a[1] + r.b[1]) / 2 - z)));
+          return { id, A: N.A, B: N.B, j: N.j, why: S.why, mixed: elevated[N.A] !== elevated[N.B], dN2: +near(1776.5, 1424).toFixed(1), ic: S.ic, ie: S.ie, tip: at(S.ic), end: at(S.ie), len: S.ic >= 0 ? +(R[S.ie].s - R[S.ic].s).toFixed(1) : 0, dTip: +dy.toFixed(3), dyMax: +dyMax.toFixed(2), tiles };
+        }),
+      oneNose: () => {
+        const id = [...noseBuiltAt].find(([, nb]) => nb && Math.hypot((nb.info.tip as XZ)[0] - 1307.9, (nb.info.tip as XZ)[1] - 546.7) < 3)?.[0];
+        return id !== undefined ? noseBuiltAt.get(id)!.info : { built: null, why: [...noseWhyAt].slice(0, 5) };
+      },
+      noses: () => noseCands.map((N, id) => ({ id, A: N.A, B: N.B, built: !!noseBuiltAt.get(id), tried: noseBuiltAt.has(id), why: noseWhyAt.get(id) ?? '', tip: noseBuiltAt.get(id)?.info.tip })),
       sliceCost,
       tileAccs: (k: string) => {
         const accs = new Map<AccKey, Acc>();
