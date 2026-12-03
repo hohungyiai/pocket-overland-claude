@@ -14403,7 +14403,7 @@ export async function buildPasirRisCourse(
     return out;
   };
   /** Cuts the pieces out of an acc's triangles (those parts gone, the rest kept, split along the pieces' edges). */
-  const noseCut = (a: Acc, pieces: NosePiece[], e: number) => {
+  const noseCut = (a: Acc, pieces: NosePiece[], e: number, whole?: XZ[]) => {
     const nv = a.pos.length / 3;
     const hasCol = a.col.length === nv * 3, hasNrm = a.nrm.length === nv * 3, hasUv = a.uv.length === nv * 2;
     const bb = [Infinity, Infinity, -Infinity, -Infinity];
@@ -14421,6 +14421,15 @@ export async function buildPasirRisCourse(
       if (Math.max(...xs) <= bb[0] || Math.min(...xs) >= bb[2] || Math.max(...zs) <= bb[1] || Math.min(...zs) >= bb[3]) {
         idx.push(...I);
         continue;
+      }
+      // (Pieces within 3 m of a weld kept whole or dropped whole, by their
+      // middles: see the yellow line's weld in buildNose.)
+      if (whole) {
+        const cx = (xs[0] + xs[1] + xs[2]) / 3, cz = (zs[0] + zs[1] + zs[2]) / 3;
+        if (whole.some((w) => Math.hypot(cx - w[0], cz - w[1]) < 3.5)) {
+          if (!pieces.some((c) => c.hp.every((h) => h[0] * cx + h[1] * cz + h[2] < 0))) idx.push(...I);
+          continue;
+        }
       }
       const V0 = I.map(vtx);
       let polys = [V0];
@@ -14500,7 +14509,7 @@ export async function buildPasirRisCourse(
   };
   const NOSE_PAD = 0.6;
   const NOSE_GONE: AccKey[] = ['kerb', 'kerbSide', 'kerbFoot', 'lawn', 'lawnWall', 'roadSide', 'deck', 'yellow'];
-  type NoseBuilt = { tile: string; road: NosePiece[]; zone: NosePiece[]; add: Map<AccKey, Acc>; surf: Acc; info: Record<string, unknown> };
+  type NoseBuilt = { tile: string; road: NosePiece[]; zone: NosePiece[]; add: Map<AccKey, Acc>; surf: Acc; info: Record<string, unknown>; welds: XZ[] };
   let noseBuilt: NoseBuilt | null | undefined;
   /** (Why the nose was not built, where it was not: it falls back to the old pieces.) */
   let noseWhy = '';
@@ -14760,8 +14769,45 @@ export async function buildPasirRisCourse(
     }
     // The yellow line, 0.35 m out from the island all round.
     const line: [number, number, number][] = [];
+    // (At the seam it is welded onto each road's own edge line: that line
+    // keeps its pieces whole there, those inside the island gone, the rest
+    // kept, and the island's line ends on the last one's end. Met at
+    // 0.35 m from the edge and cut across, the two jumped 7 cm sideways at
+    // 1359.6,596.1: the road's line runs a few cm off that.)
+    const yw = accs.get('yellow');
+    const inZone = (x: number, z: number) => zone.some((c) => c.hp.every((h) => h[0] * x + h[1] * z + h[2] < 0));
+    const weldAt = (P: XZ, dir: number) => {
+      const S = at(P, e.u, 0.35 * dir);
+      if (!yw) return null;
+      let best: { v: number; al: number; ac: number } | null = null;
+      const vs: { v: number; al: number; ac: number }[] = [];
+      for (let t = 0; t + 2 < yw.idx.length; t += 3) {
+        const I = [yw.idx[t], yw.idx[t + 1], yw.idx[t + 2]];
+        if (I.some((i) => Math.hypot(yw.pos[i * 3] - S[0], yw.pos[i * 3 + 2] - S[1]) > 3)) continue;
+        const cx = I.reduce((m, i) => m + yw.pos[i * 3], 0) / 3, cz = I.reduce((m, i) => m + yw.pos[i * 3 + 2], 0) / 3;
+        if (inZone(cx, cz)) continue;
+        for (const v of I) {
+          const dx = yw.pos[v * 3] - S[0], dz = yw.pos[v * 3 + 2] - S[1];
+          const w = { v, al: dx * Te[0] + dz * Te[1], ac: (dx * e.u[0] + dz * e.u[1]) * dir };
+          if (Math.abs(w.ac) > 0.3) continue;
+          vs.push(w);
+          if (!best || w.al < best.al) best = w;
+        }
+      }
+      if (!best) return null;
+      const b0 = best;
+      const mate = vs.filter((w) => w.v !== b0.v && Math.abs(w.al - b0.al) < 0.08 && Math.abs(w.ac - b0.ac) > 0.1 && Math.abs(w.ac - b0.ac) < 0.2).sort((p, q) => p.al - q.al)[0];
+      if (!mate || b0.al > 1.5) return null;
+      const V = (i: number) => [yw.pos[i * 3], yw.pos[i * 3 + 1], yw.pos[i * 3 + 2]];
+      const A3 = V(b0.v), B3 = V(mate.v);
+      return { S, al: (b0.al + mate.al) / 2, A3, B3, mid: [(A3[0] + B3[0]) / 2, (A3[1] + B3[1]) / 2, (A3[2] + B3[2]) / 2] as [number, number, number] };
+    };
+    const wL = weldAt(e.PL, -1), wH = weldAt(e.PH, 1);
+    const pastWeld = (w: ReturnType<typeof weldAt>, p: XZ) => !!w && (p[0] - w.S[0]) * Te[0] + (p[1] - w.S[1]) * Te[1] > w.al - 0.3;
+    if (wL) line.push([...wL.mid]);
     for (let q = n - 1; q >= 1; q--) {
       const p = at(X[q].PL, X[q].u, -0.35);
+      if (pastWeld(wL, p)) continue;
       line.push([p[0], N.yOn(iL, X[q].s, p[0], p[1]) + 0.02, p[1]]);
     }
     for (let q = 0; q <= ARC; q++) {
@@ -14770,12 +14816,16 @@ export async function buildPasirRisCourse(
     }
     for (let q = 1; q < n; q++) {
       const p = at(X[q].PH, X[q].u, 0.35);
+      if (pastWeld(wH, p)) continue;
       line.push([p[0], N.yOn(iH, X[q].sH, p[0], p[1]) + 0.02, p[1]]);
     }
+    if (wH) line.push([...wH.mid]);
+    const welded = new Set([wL ? 0 : -1, wH ? line.length - 1 : -1]);
     // (Laid on the paving as drawn under it: the road's own height formula
     // read 8 to 10 cm over the TPE's paving 0.35 m out from its edge, at
     // 1326.3,562.6.)
-    for (const p of line) {
+    for (const [q, p] of line.entries()) {
+      if (welded.has(q)) continue;
       const ys = roadYs(p[0], p[2]);
       if (ys.length) p[1] = ys.reduce((b, v) => (Math.abs(v + 0.02 - p[1]) < Math.abs(b + 0.02 - p[1]) ? v : b)) + 0.02;
     }
@@ -14786,7 +14836,13 @@ export async function buildPasirRisCourse(
         const a = line[Math.max(0, q - 1)], c = line[Math.min(line.length - 1, q + 1)];
         const dl = Math.hypot(c[0] - a[0], c[2] - a[2]) || 1;
         const ox = (-(c[2] - a[2]) / dl) * 0.07, oz = ((c[0] - a[0]) / dl) * 0.07;
-        y.pos.push(p[0] + ox, p[1], p[2] + oz, p[0] - ox, p[1], p[2] - oz);
+        const w = welded.has(q) ? (q === 0 ? wL : wH) : null;
+        if (w) {
+          // (The road's line's own end, corner for corner.)
+          const f = (w.A3[0] - p[0]) * ox + (w.A3[2] - p[2]) * oz > 0;
+          const [P1, P2] = f ? [w.A3, w.B3] : [w.B3, w.A3];
+          y.pos.push(P1[0], P1[1], P1[2], P2[0], P2[1], P2[2]);
+        } else y.pos.push(p[0] + ox, p[1], p[2] + oz, p[0] - ox, p[1], p[2] - oz);
         y.uv.push(p[0] / 6, p[2] / 6, p[0] / 6, p[2] / 6);
       });
       for (let q = 0; q + 1 < line.length; q++) {
@@ -14796,10 +14852,10 @@ export async function buildPasirRisCourse(
       }
     }
     const tile = noseTile();
-    const info = { edgeInfo, iL, iH, sC, sE, tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
+    const info = { edgeInfo, iL, iH, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
     // (All in one tile, or not at all: the cut and the new pieces are made per tile.)
     for (const c of zone) if (tileKey(c.bb[0], c.bb[1]) !== tile || tileKey(c.bb[2], c.bb[3]) !== tile) return ((noseWhy = `crosses tiles at ${c.bb.map((v) => v.toFixed(1))}`), null);
-    return { tile, road, zone, add, surf, info };
+    return { tile, road, zone, add, surf, info, welds: [wL?.S, wH?.S].filter((w): w is XZ => !!w) };
   };
   /** The nose's pass over a far tile's accs, after its jobs: the old pieces cut away, the nose's own added. Its collider surface back. */
   const noseOver = (k: string, accs: Map<AccKey, Acc>): Acc | null => {
@@ -14813,7 +14869,7 @@ export async function buildPasirRisCourse(
     if (rd) noseCut(rd, nb.road, 0.005);
     for (const key of NOSE_GONE) {
       const a = accs.get(key);
-      if (a) noseCut(a, nb.zone, 1e-4);
+      if (a) noseCut(a, nb.zone, 1e-4, key === 'yellow' ? nb.welds : undefined);
     }
     for (const [key, src] of nb.add) {
       let a = accs.get(key);
