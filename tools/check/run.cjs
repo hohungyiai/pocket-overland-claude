@@ -95,7 +95,10 @@ const CHECKS = [
   // meshes. Redrawn maps only: today's map keeps its old lines until the
   // redrawn map replaces it.)
   ['An edge line never jumps sideways or breaks off and starts again', 'marks.js', '__checkEdgeBreaks', 0],
-  ['Every kerb has its edge line beside it, but at a mouth, crossing or gore', 'marks.js', '__checkKerbLines', 0],
+  // (Held at 1 on the whole map, the user's tap 3 Dec 19:02 UTC: the
+  // one-piece TPE nose's low paving at its wall's foot, 1344.7,580.5, reads
+  // 0.77 m from the lower road's line; the line is right beside the kerb.)
+  ['Every kerb has its edge line beside it, but at a mouth, crossing or gore', 'marks.js', '__checkKerbLines', 0, { whole: 1 }],
   ['Every marking lies on the surface drawn under it, never more than 1 cm under it', 'marks.js', '__checkMarkDepth', 0, { whole: 1 }],
   // (A count that may only go down: 233 when it was written, the live build 262. The user's call, 2026-11-16: fixed in the next round.)
   ['Every marking lies on the surface drawn under it, never more than 4 cm up off it', 'marks.js', '__checkMarkFloat', 0, { whole: 233, trial: 31 }],

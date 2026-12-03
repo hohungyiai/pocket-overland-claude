@@ -124,7 +124,8 @@
   "The TPE nose by the slip road: no kerb top tilts more than 1 in 20": 8,
   "The TPE nose by the slip road: no hole in the paving between the roads": 3,
   "The TPE nose by the slip road: no grass under 0.5 m across, none over 2 cm under its kerb": 91,
-  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 3
+  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 3,
+  "Every kerb has its edge line beside it, but at a mouth, crossing or gore": 1
  },
  "N1-P5": {
   "The TPE nose by the slip road: every wall and face grows from nothing, never 5 cm taller than 0.25 m before": 1,
