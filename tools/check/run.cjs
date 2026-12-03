@@ -106,6 +106,16 @@ const CHECKS = [
   // (Held at these counts, the user's tap 28 Nov on PR 90: the ramp nose's kerb faces, up to 0.42 m at 1776.6,1423.8, and its 2.8 cm lawn step at 1778.43,1429.89, wait for the next change; the rest were there before.)
   ['Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall', 'noses.js', '__checkNoseKerbFaces', 0, { whole: 17581, trial: 565 }],
   ['Within 6 m of a nose, no crease or step over 2 cm across the island\'s kerb or lawn', 'noses.js', '__checkNoseSteps', 0, { whole: 2, trial: 1 }],
+  // (The nose as one piece, the user's ask 3 Dec, tried on the TPE's nose by
+  // the slip road, their six pins: onenose.js. Zero tolerance, and each
+  // fails on main.)
+  ['The TPE nose by the slip road: no crease over 2 cm across a kerb top', 'onenose.js', '__checkONCrease', 0],
+  ['The TPE nose by the slip road: no grass under 0.5 m across, none over 2 cm under its kerb', 'onenose.js', '__checkONLawn', 0],
+  ['The TPE nose by the slip road: every wall and face grows from nothing, never 5 cm taller than 0.25 m before', 'onenose.js', '__checkONFaces', 0],
+  ['The TPE nose by the slip road: no kerb top tilts more than 1 in 20', 'onenose.js', '__checkONTilt', 0],
+  ['The TPE nose by the slip road: its yellow line runs all round it on the road, unbroken', 'onenose.js', '__checkONLine', 0],
+  ['The TPE nose by the slip road: no step or kink along it over 1 cm, at its seams or anywhere', 'onenose.js', '__checkONAlong', 0],
+  ['The TPE nose by the slip road: no hole in the paving between the roads', 'onenose.js', '__checkONHoles', 0],
   // (The user's rules 1 and 2 at every point, 18 Nov.)
   ['Two roads at different heights never fold into one point: at every point, the paving either side within 0.3 m of one height', 'marks.js', '__checkTipSteps', 0],
   ['A kerb runs wherever an edge line has ground beyond it', 'marks.js', '__checkKerbBeside', 0],
