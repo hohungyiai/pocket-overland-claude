@@ -154,11 +154,13 @@ window.__checkONLawn = () => {
   for (const sl of slices) {
     if (!sl.isle || !sl.judged) continue;
     let run = 0;
+    // (Asked of every point on the island: grass or not. Counted by grass
+    // points alone, a nose with less grass read as a blind check.)
+    n += sl.isle[1] - sl.isle[0] + 1;
     for (let i = sl.isle[0]; i <= sl.isle[1] + 1; i++) {
       const p = sl.pts[i];
       if (p && p.kind === 2) {
         run++;
-        n++;
         for (const q of [sl.pts[i - 1], sl.pts[i + 1]])
           if (q && q.kind === 1 && q.y - p.y > 0.02 && !onWallBetween(sl, p.s, q.s)) bad.push({ ...onXZ(p), over: +(q.y - p.y).toFixed(3), what: 'grass under its kerb' });
         continue;

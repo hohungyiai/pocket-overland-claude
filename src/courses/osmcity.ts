@@ -14325,7 +14325,7 @@ export async function buildPasirRisCourse(
   // old kerbs, faces, grass, walls and yellow lines. The far end is cut
   // across on one row, where the old pieces carry on: matched there, the
   // grass eased over the last 6 m to the verge's.
-  type NosePiece = { hp: [number, number, number][]; bb: [number, number, number, number] };
+  type NosePiece = { hp: [number, number, number][]; bb: [number, number, number, number]; P: XZ[] };
   const nosePiece = (P: XZ[]): NosePiece => {
     let cx = 0, cz = 0;
     for (const p of P) (cx += p[0] / P.length), (cz += p[1] / P.length);
@@ -14342,13 +14342,39 @@ export async function buildPasirRisCourse(
       if (a * cx + b * cz + c > 0) (a = -a), (b = -b), (c = -c);
       hp.push([a, b, c]);
     }
-    return { hp, bb };
+    return { hp, bb, P };
+  };
+  /**
+   * Does polygon V (x, z) reach more than e into the convex piece C? (A
+   * piece's edge cuts all the way across what it splits: a road's long
+   * strip piece that only met the island's edge was split far out along
+   * the edge's line, and its neighbour, not split there, left a crack: the
+   * road gap check's 1351.5,600 and 1353.8,597.6.)
+   */
+  const intoPiece = (V: number[][], C: NosePiece, e: number) => {
+    for (const h of C.hp) if (Math.min(...V.map((v) => h[0] * v[0] + h[1] * v[2] + h[2])) >= -e) return false;
+    for (let q = 0; q < V.length; q++) {
+      const a = V[q], b = V[(q + 1) % V.length];
+      const ex = b[0] - a[0], ez = b[2] - a[2], el = Math.hypot(ex, ez);
+      if (el < 1e-6) continue;
+      const nx = -ez / el, nz = ex / el;
+      const side = V.reduce((m, v) => m + nx * (v[0] - a[0]) + nz * (v[2] - a[2]), 0);
+      if (Math.abs(side) < 1e-9) {
+        // (An upright piece, a line seen from above: either side of it.)
+        const ds = C.P.map((p) => nx * (p[0] - a[0]) + nz * (p[1] - a[2]));
+        if (Math.min(...ds) >= -e || Math.max(...ds) <= e) return false;
+        continue;
+      }
+      const sg = Math.sign(side);
+      if (C.P.every((p) => sg * (nx * (p[0] - a[0]) + nz * (p[1] - a[2])) <= e)) return false;
+    }
+    return true;
   };
   /** Polygon V (each point's attributes, x y z first) less the convex piece C: the parts outside it (V itself if untouched). */
-  const lessPiece = (V: number[][], C: NosePiece): number[][][] => {
+  const lessPiece = (V: number[][], C: NosePiece, e: number): number[][][] => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const v of V) (x0 = Math.min(x0, v[0])), (x1 = Math.max(x1, v[0])), (z0 = Math.min(z0, v[2])), (z1 = Math.max(z1, v[2]));
-    if (x1 <= C.bb[0] + 1e-4 || x0 >= C.bb[2] - 1e-4 || z1 <= C.bb[1] + 1e-4 || z0 >= C.bb[3] - 1e-4) return [V];
+    if (x1 <= C.bb[0] + 1e-4 || x0 >= C.bb[2] - 1e-4 || z1 <= C.bb[1] + 1e-4 || z0 >= C.bb[3] - 1e-4 || !intoPiece(V, C, e)) return [V];
     const out: number[][][] = [];
     let cur = V;
     for (const h of C.hp) {
@@ -14377,7 +14403,7 @@ export async function buildPasirRisCourse(
     return out;
   };
   /** Cuts the pieces out of an acc's triangles (those parts gone, the rest kept, split along the pieces' edges). */
-  const noseCut = (a: Acc, pieces: NosePiece[]) => {
+  const noseCut = (a: Acc, pieces: NosePiece[], e: number) => {
     const nv = a.pos.length / 3;
     const hasCol = a.col.length === nv * 3, hasNrm = a.nrm.length === nv * 3, hasUv = a.uv.length === nv * 2;
     const bb = [Infinity, Infinity, -Infinity, -Infinity];
@@ -14399,7 +14425,7 @@ export async function buildPasirRisCourse(
       const V0 = I.map(vtx);
       let polys = [V0];
       for (const c of pieces) {
-        polys = polys.flatMap((P) => lessPiece(P, c));
+        polys = polys.flatMap((P) => lessPiece(P, c, e));
         if (!polys.length) break;
       }
       if (polys.length === 1 && polys[0] === V0) {
@@ -14422,6 +14448,52 @@ export async function buildPasirRisCourse(
           if (hasNrm) a.nrm.push(v[hasCol ? 8 : 5], v[hasCol ? 9 : 6], v[hasCol ? 10 : 7]);
         }
         for (let q = 1; q + 1 < P.length; q++) idx.push(b0, b0 + q, b0 + q + 1);
+      }
+    }
+    // (No T-junctions: a corner the cut made on an edge two triangles
+    // shared is put into the other one too, or the two edges, each a hair
+    // off the line in float32, leave a crack between them: the seam check
+    // found one at 1361.6,592.1 on the Tampines Viaduct, 3 Dec.)
+    const fresh: number[] = [];
+    for (let i = nv; i < a.pos.length / 3; i++) fresh.push(i);
+    const lerpAt = (i: number, j: number, t: number, at: number) => {
+      const n = a.pos.length / 3;
+      // (Its x and z exactly, its height the edge's own: the road's
+      // strips do not all meet at one height, 1.4 cm apart at
+      // 1326.4,563.0, and the edge must not sag to the other's.)
+      a.pos.push(a.pos[at * 3], a.pos[i * 3 + 1] + (a.pos[j * 3 + 1] - a.pos[i * 3 + 1]) * t, a.pos[at * 3 + 2]);
+      if (hasUv) for (let c = 0; c < 2; c++) a.uv.push(a.uv[i * 2 + c] + (a.uv[j * 2 + c] - a.uv[i * 2 + c]) * t);
+      if (hasCol) for (let c = 0; c < 3; c++) a.col.push(a.col[i * 3 + c] + (a.col[j * 3 + c] - a.col[i * 3 + c]) * t);
+      if (hasNrm) for (let c = 0; c < 3; c++) a.nrm.push(a.nrm[i * 3 + c] + (a.nrm[j * 3 + c] - a.nrm[i * 3 + c]) * t);
+      return n;
+    };
+    const P3 = (i: number) => [a.pos[i * 3], a.pos[i * 3 + 1], a.pos[i * 3 + 2]];
+    for (let pass = 0, split = 1; split && pass < 12; pass++) {
+      split = 0;
+      for (let t = 0; t + 2 < idx.length; t += 3) {
+        for (let k = 0; k < 3; k++) {
+          const i = idx[t + k], j = idx[t + ((k + 1) % 3)], o = idx[t + ((k + 2) % 3)];
+          const A = P3(i), B = P3(j);
+          const dx = B[0] - A[0], dz = B[2] - A[2], L2 = dx * dx + dz * dz;
+          if (L2 < 1e-8 || Math.max(A[0], B[0]) < bb[0] - 1 || Math.min(A[0], B[0]) > bb[2] + 1 || Math.max(A[2], B[2]) < bb[1] - 1 || Math.min(A[2], B[2]) > bb[3] + 1) continue;
+          let hit = -1, ht = 0;
+          for (const v of fresh) {
+            if (v === i || v === j) continue;
+            const px = a.pos[v * 3] - A[0], pz = a.pos[v * 3 + 2] - A[2];
+            const u = (px * dx + pz * dz) / L2;
+            if (u <= 1e-4 || u >= 1 - 1e-4) continue;
+            if (Math.abs(px * dz - pz * dx) / Math.sqrt(L2) > 3e-4) continue;
+            if (Math.abs(a.pos[v * 3 + 1] - (A[1] + (B[1] - A[1]) * u)) > 0.01) continue;
+            (hit = v), (ht = u);
+            break;
+          }
+          if (hit < 0) continue;
+          const m = lerpAt(i, j, ht, hit);
+          idx.splice(t, 3, i, m, o);
+          idx.push(m, j, o);
+          split = 1;
+          break;
+        }
       }
     }
     a.idx = idx;
@@ -14646,9 +14718,13 @@ export async function buildPasirRisCourse(
         for (const [u, v, w] of tris) up ? faceUp(surf, sb + u, sb + v, sb + w) : surf.idx.push(sb + u, sb + v, sb + w);
       }
     };
-    const face = (k: AccKey, p: XZ, q: XZ, y0p: number, y1p: number, y0q: number, y1q: number, keep = false) => {
+    const face = (k: AccKey, p: XZ, q: XZ, y0p: number, y1p: number, y0q: number, y1q: number, keep = false, only = false) => {
       if (Math.max(y1p - y0p, y1q - y0q) < 0.002) return;
-      quad(k, [[p[0], y0p, p[1]], [q[0], y0q, q[1]], [q[0], y1q, q[1]], [p[0], y1p, p[1]]], false, keep);
+      const P = [[p[0], y0p, p[1]], [q[0], y0q, q[1]], [q[0], y1q, q[1]], [p[0], y1p, p[1]]];
+      if (!only) return quad(k, P, false, keep);
+      const sb = surf.pos.length / 3;
+      for (const v of P) surf.pos.push(v[0], v[1], v[2]), surf.uv.push(0, 0);
+      surf.idx.push(sb, sb + 1, sb + 2, sb, sb + 2, sb + 3);
     };
     // The point: its top, and its kerb's face round it.
     for (let q = 0; q < ARC; q++) {
@@ -14674,7 +14750,13 @@ export async function buildPasirRisCourse(
       // (The lower kerb's inner face, where the grass lies under it.)
       face('kerbSide', a.QL, b.QL, midY(q, 1) - 0.01, a.TL, midY(q + 1, 1) - 0.01, b.TL);
       // The higher road's wall, from the island's top to its kerb, and its parapet.
-      face('deck', a.QH, b.QH, midY(q, 0) - 0.02, a.FT, midY(q + 1, 0) - 0.02, b.FT, true);
+      // (Down to the ground under the island, as the road's own wall beyond
+      // goes, rule S3: stopped at the island's top, it stood on the island
+      // as a parapet would, 1356.1,591.)
+      const foot = (x: typeof a, q2: number) => Math.min(midY(q2, 0) - 0.02, heightAt(x.QH[0], x.QH[1]) - 0.3);
+      face('deck', a.QH, b.QH, foot(a, q), a.FT, foot(b, q + 1), b.FT);
+      // (Its collider from the island's top up: see noseOver.)
+      face('deck', a.QH, b.QH, midY(q, 0) - 0.02, a.FT, midY(q + 1, 0) - 0.02, b.FT, true, true);
     }
     // The yellow line, 0.35 m out from the island all round.
     const line: [number, number, number][] = [];
@@ -14726,10 +14808,12 @@ export async function buildPasirRisCourse(
     const nb = noseBuilt;
     if (!nb || nb.tile !== k) return null;
     const rd = accs.get('road');
-    if (rd) noseCut(rd, nb.road);
+    // (The roads' paving cut only where it reaches 5 mm into the island:
+    // the roads' own strips end at its edges. The rest cut clean.)
+    if (rd) noseCut(rd, nb.road, 0.005);
     for (const key of NOSE_GONE) {
       const a = accs.get(key);
-      if (a) noseCut(a, nb.zone);
+      if (a) noseCut(a, nb.zone, 1e-4);
     }
     for (const [key, src] of nb.add) {
       let a = accs.get(key);

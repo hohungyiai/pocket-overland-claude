@@ -1,15 +1,11 @@
 {
  "N1": {
-  "A wall beside a road never ends as a square stub on the verge": 1,
-  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 2,
-  "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 1,
-  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 2,
-  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 1
+  "The TPE nose by the slip road: its yellow line runs all round it on the road, unbroken": 5
  },
  "N2": {
-  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 4,
-  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 25,
   "Within 6 m of a nose, no crease or step over 2 cm across the island's kerb or lawn": 1,
+  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 24,
+  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 2,
   "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 1,
   "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 1
  },
@@ -17,30 +13,27 @@
   "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 2
  },
  "LG": {
-  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 5,
+  "Every island's corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)": 1,
+  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 2,
   "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 2,
   "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 54,
-  "An island with both kerbs at one level has no hole in its lawn": 1,
-  "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 3,
-  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 6,
-  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 20,
-  "Every island's corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)": 1
+  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 4,
+  "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 1,
+  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 6
  },
  "E85": {
+  "Every island's corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)": 2,
   "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 1,
-  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 55,
-  "Every island's corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)": 2
+  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 55
  },
- "E120-136": {
-  "Every island's corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)": 2
- },
+ "E120-136": {},
  "E103": {},
  "E31": {
   "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 1
  },
  "E54": {
-  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 146,
-  "An island with both kerbs at one level has no hole in its lawn": 1
+  "An island with both kerbs at one level has no hole in its lawn": 1,
+  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 146
  },
  "E75": {
   "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 129
@@ -57,10 +50,10 @@
   "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 22
  },
  "F198": {
+  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 1,
   "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 1,
   "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 67,
-  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 2,
-  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 2
+  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 2
  },
  "F253": {},
  "F366": {
@@ -81,56 +74,105 @@
   "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 55
  },
  "C1768": {
-  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 2,
+  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 2,
   "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 1,
+  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 2,
   "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 2,
-  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 3,
-  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 2
+  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 2
  },
  "S3": {
   "No gap in any road (seams, wedges)": 4,
+  "Every island's corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)": 2,
   "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 1,
-  "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 2,
-  "Every island's corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)": 2
+  "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 2
  },
  "V1": {
-  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 1,
+  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 7,
   "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 1,
-  "A raised road's edge never drops away with no parapet": 1,
-  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 23
+  "A raised road's edge never drops away with no parapet": 1
  },
  "V2": {
-  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 1,
-  "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 1,
-  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 6,
-  "A raised road's edge never drops away with no parapet": 1,
   "Within 6 m of a nose, no crease or step over 2 cm across the island's kerb or lawn": 1,
+  "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 1,
+  "A raised road's edge never drops away with no parapet": 1,
+  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 6,
+  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 1,
   "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 9
+ },
+ "N1-P1": {
+  "A wall beside a road never ends as a square stub on the verge": 1,
+  "The TPE nose by the slip road: its yellow line runs all round it on the road, unbroken": 6
+ },
+ "N1-P2": {
+  "The TPE nose by the slip road: no step or kink along it over 1 cm, at its seams or anywhere": 24,
+  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 1,
+  "The TPE nose by the slip road: no crease over 2 cm across a kerb top": 4,
+  "The TPE nose by the slip road: no kerb top tilts more than 1 in 20": 60
+ },
+ "N1-P3": {
+  "The TPE nose by the slip road: every wall and face grows from nothing, never 5 cm taller than 0.25 m before": 2,
+  "The TPE nose by the slip road: no step or kink along it over 1 cm, at its seams or anywhere": 25,
+  "The TPE nose by the slip road: no crease over 2 cm across a kerb top": 206,
+  "The TPE nose by the slip road: no kerb top tilts more than 1 in 20": 23,
+  "The TPE nose by the slip road: its yellow line runs all round it on the road, unbroken": 2
+ },
+ "N1-P4": {
+  "A wall beside a road never ends as a square stub on the verge": 1,
+  "The TPE nose by the slip road: every wall and face grows from nothing, never 5 cm taller than 0.25 m before": 17,
+  "The TPE nose by the slip road: no step or kink along it over 1 cm, at its seams or anywhere": 27,
+  "The TPE nose by the slip road: no crease over 2 cm across a kerb top": 87,
+  "The TPE nose by the slip road: no kerb top tilts more than 1 in 20": 8,
+  "The TPE nose by the slip road: no hole in the paving between the roads": 3,
+  "The TPE nose by the slip road: no grass under 0.5 m across, none over 2 cm under its kerb": 91,
+  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 3
+ },
+ "N1-P5": {
+  "The TPE nose by the slip road: every wall and face grows from nothing, never 5 cm taller than 0.25 m before": 1,
+  "The TPE nose by the slip road: no step or kink along it over 1 cm, at its seams or anywhere": 13,
+  "The TPE nose by the slip road: no crease over 2 cm across a kerb top": 40,
+  "The TPE nose by the slip road: no kerb top tilts more than 1 in 20": 3,
+  "The TPE nose by the slip road: no grass under 0.5 m across, none over 2 cm under its kerb": 7,
+  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 1
+ },
+ "N1-P6": {
+  "The TPE nose by the slip road: every wall and face grows from nothing, never 5 cm taller than 0.25 m before": 5,
+  "The TPE nose by the slip road: no step or kink along it over 1 cm, at its seams or anywhere": 12,
+  "The TPE nose by the slip road: no crease over 2 cm across a kerb top": 13,
+  "The TPE nose by the slip road: no kerb top tilts more than 1 in 20": 55,
+  "The TPE nose by the slip road: no hole in the paving between the roads": 1,
+  "The TPE nose by the slip road: no grass under 0.5 m across, none over 2 cm under its kerb": 25
  },
  "_samples": {
   "No gap in any road (seams, wedges)": 614695,
-  "A wall beside a road never ends as a square stub on the verge": 158,
-  "Every island narrows smoothly to its point: no corner of its outline turns more than 4 deg within 10 m of it": 52,
+  "A wall beside a road never ends as a square stub on the verge": 163,
+  "Every island's corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)": 9190,
+  "Within 6 m of a nose, no crease or step over 2 cm across the island's kerb or lawn": 110352,
+  "The TPE nose by the slip road: every wall and face grows from nothing, never 5 cm taller than 0.25 m before": 321,
+  "The TPE nose by the slip road: no step or kink along it over 1 cm, at its seams or anywhere": 6687,
+  "A kerb runs wherever an edge line has ground beyond it": 89204,
+  "No wall or parapet stands more than 2 cm out past the kerb beside it": 53544,
+  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 214595,
+  "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 4549,
+  "An island's grass stays inside its kerbs: no lawn more than 5 cm out over a road": 571022,
+  "No gap where two roads split or join": 283,
+  "Every kerb has its edge line beside it, but at a mouth, crossing or gore": 30164,
+  "Every island narrows smoothly to its point: no corner of its outline turns more than 4 deg within 10 m of it": 51,
+  "The TPE nose by the slip road: no crease over 2 cm across a kerb top": 5145,
+  "The TPE nose by the slip road: no kerb top tilts more than 1 in 20": 334,
+  "The TPE nose by the slip road: no hole in the paving between the roads": 61491,
+  "No uncovered gap inside the road: no crack between pieces of its surface": 62415,
+  "A parapet stands only where the ground beside it falls away: none on an island or verge level with the road": 3159,
+  "The ground never stands over a kerb, a road's edge or a wall's top beside it": 23795,
+  "An island with both kerbs at one level has no hole in its lawn": 4549,
+  "A raised road's edge never drops away with no parapet": 5583,
+  "Every island ends in a small rounded point: no square end, no spike, no crossing kerbs, no wall standing at its point": 58,
+  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 4121,
+  "The TPE nose by the slip road: no grass under 0.5 m across, none over 2 cm under its kerb": 1964,
+  "The TPE nose by the slip road: its yellow line runs all round it on the road, unbroken": 369,
   "Two roads at different heights never fold into one point: at every point, the paving either side within 0.3 m of one height": 7,
-  "Every kerb runs on unbroken, its whole width showing: no step, gap or fragment over 2 cm": 41589,
-  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 11913,
-  "An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step": 4388,
-  "An island's grass stays inside its kerbs: no lawn more than 5 cm out over a road": 544639,
-  "No gap where two roads split or join": 277,
-  "Every kerb has its edge line beside it, but at a mouth, crossing or gore": 28558,
-  "Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall": 3975,
-  "A kerb runs wherever an edge line has ground beyond it": 22999,
-  "No wall or parapet stands more than 2 cm out past the kerb beside it": 47990,
-  "The ground never stands over a kerb, a road's edge or a wall's top beside it": 22385,
-  "An island with both kerbs at one level has no hole in its lawn": 4388,
-  "A raised road's edge never drops away with no parapet": 4939,
-  "Every island ends in a small rounded point: no square end, no spike, no crossing kerbs, no wall standing at its point": 59,
-  "Within 6 m of a nose, no crease or step over 2 cm across the island's kerb or lawn": 108900,
-  "No uncovered gap inside the road: no crack between pieces of its surface": 59801,
-  "A parapet stands only where the ground beside it falls away: none on an island or verge level with the road": 2813,
-  "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 34871,
-  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 539212,
-  "Nothing is seen through under a road's or a kerb's edge: no slit to the ground under a small step (rule S4)": 205083,
-  "Every island's corner is rounded: no corner of its kerb turns more than 45 deg at one point (rule S1)": 8746
+  "Every kerb runs on unbroken, its whole width showing: no step, gap or fragment over 2 cm": 44753,
+  "Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn": 13248,
+  "An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top": 36066,
+  "An island's lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees": 565353
  }
 }
