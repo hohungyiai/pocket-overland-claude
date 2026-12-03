@@ -6095,7 +6095,7 @@ export async function buildPasirRisCourse(
           // along: each stretch's wall and parapet were cut back at its
           // ends, and stood in square-ended panels with gaps between them,
           // 1777.2,1425.9 to 1781,1437 (the user's spot, 26 Nov).)
-          const clear = (x: number, z: number) => !coveredBy(line, x, z, yy, true) && !inJoint(x, z, yy) && !inGore(x, z) && !inNose(x, z) && !(oneLine && onPaved(x, z, yy));
+          const clear = (x: number, z: number) => wallClear(line, x, z, yy);
           if (!clear(cx, cz)) return false;
           for (let q = 0; q < 8; q++) {
             const c = Math.cos((q * Math.PI) / 4) * R, s = Math.sin((q * Math.PI) / 4) * R;
@@ -11297,6 +11297,18 @@ export async function buildPasirRisCourse(
    */
   /** How far the ground must fall past a raised road's edge for a missing side to be drawn there (m): less, and its side would be a kerb's height, nothing showing under it. */
   const GAP_DROP = 1;
+  /**
+   * Does a raised road's wall still run at (x, z), y: clear of all paving
+   * at its level? One rule for the wall itself (openBesideOf) and for the
+   * missing-wall pass's test of whether a road in the next tile draws its
+   * own wall there (wallGaps' owned). Two copies of it had drifted: the
+   * wall's own counted other roads at its level only (26 Nov), the other
+   * any road below too, so it took a wall drawn from the next tile for
+   * one cut back, and drew a second wall 6 mm from the first, in another
+   * shade: the two flickered in turn as the camera came near, 1367.2,601.1
+   * (the user's pin, 3 Dec).
+   */
+  const wallClear = (i: number, x: number, z: number, y: number) => !coveredBy(i, x, z, y, true) && !inJoint(x, z, y) && !inGore(x, z) && !inNose(x, z) && !(oneLine && onPaved(x, z, y));
   const gapWalls = new Map<string, { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number; ph0: number; ph1: number }[]>();
   function* wallGaps(k: string, deck: Acc, kerb: Acc, kit: TileKit): Generator<void, void, void> {
     const E = kerbOuter.get(k) ?? [];
@@ -11404,12 +11416,15 @@ export async function buildPasirRisCourse(
         if (d > halfNear(i, seg, uc) + 0.9) return;
         const at = ECUM[i][seg] + uc * (ECUM[i][seg + 1] - ECUM[i][seg]);
         if (at < (JX.trimA[i] || 0) - 0.05 || at > ELEN[i] - (JX.trimB[i] || 0) + 0.05) return;
+        const DBG = Math.hypot(x - 1367.1, z - 601) < 1.5;
+        if (DBG) console.log(`owned? ${i} ${seg} y ${y.toFixed(2)} road ${((hasProfile[i] ? deckAtHit(i, seg, uc) : heightAt(x, z)) + ROAD_LIFT).toFixed(2)} tile ${tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)}`);
         if (Math.abs((hasProfile[i] ? deckAtHit(i, seg, uc) : heightAt(x, z)) + ROAD_LIFT - y) > 0.5) return;
         // (Drawn in this tile, what was drawn answers: see gapsOf.)
         if (tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) === k) return;
-        const clear = (px: number, pz: number) => !coveredBy(i, px, pz, y) && !inJoint(px, pz, y) && !inGore(px, pz) && !inNose(px, pz) && !(oneLine && onPaved(px, pz, y));
+        const clear = (px: number, pz: number) => wallClear(i, px, pz, y);
         let ok = clear(cx, cz);
         for (let q = 0; q < 8 && ok; q++) ok = clear(cx + Math.cos((q * Math.PI) / 4) * R, cz + Math.sin((q * Math.PI) / 4) * R);
+        if (DBG) console.log(`owned clear ${ok} c ${cx.toFixed(2)},${cz.toFixed(2)} ${[0, 1, 2, 3, 4, 5, 6, 7].map((q) => +clear(cx + Math.cos((q * Math.PI) / 4) * R, cz + Math.sin((q * Math.PI) / 4) * R)).join('')} cov ${coveredBy(i, cx, cz, y, true)} j ${inJoint(cx, cz, y)} g ${inGore(cx, cz)} n ${inNose(cx, cz)} p ${onPaved(cx, cz, y)}`);
         hit = ok;
       });
       return hit;
@@ -11823,6 +11838,12 @@ export async function buildPasirRisCourse(
           const [ax, az, ya] = P(ga + ((gb - ga) * q) / m), [bx, bz, yb] = P(ga + ((gb - ga) * (q + 1)) / m);
           let fa = groundY(ax + nx * 0.05, az + nz * 0.05) - 0.05, fb = groundY(bx + nx * 0.05, bz + nz * 0.05) - 0.05;
           if (ya - fa < 0.1 && yb - fb < 0.1) continue;
+          // (Nor where a road in the next tile draws its own wall along the
+          // kerb: this tile's sheets do not hold it, and a second face was
+          // drawn 6 mm from that wall, in another shade, the two flickering
+          // in turn as the camera came near, 1367.2,601.1, the user's pin,
+          // 3 Dec. See owned.)
+          if (owned((ax + bx) / 2, (az + bz) / 2, (ya + yb) / 2, nx, nz)) continue;
           // (A deck's kerb, the ground well down under the road itself: as
           // deep as its edge beam, not to the ground. Down to the ground, a
           // gap of 0.4 m in a flyover's beam stood a needle 10 m tall up to
@@ -15326,7 +15347,7 @@ export async function buildPasirRisCourse(
       },
       noses: () => noseCands.map((N, id) => ({ id, A: N.A, B: N.B, built: !!noseBuiltAt.get(id), tried: noseBuiltAt.has(id), why: noseWhyAt.get(id) ?? '', tip: noseBuiltAt.get(id)?.info.tip })),
       sliceCost,
-      tileAccs: (k: string) => {
+      tileAccs: (k: string, after?: (what: string, accs: Map<AccKey, Acc>) => void) => {
         const accs = new Map<AccKey, Acc>();
         const acc = (key: AccKey) => {
           let a = accs.get(key);
@@ -15337,6 +15358,7 @@ export async function buildPasirRisCourse(
         for (const job of jobs.far.get(k) ?? []) {
           const it = job(kit, acc);
           if (it) while (!it.next().done);
+          after?.(job.what ?? '?', accs);
         }
         noseOver(k, accs);
         return Object.fromEntries([...accs].map(([key, a]) => [key, { pos: a.pos, idx: a.idx, nrm: a.nrm }]));
