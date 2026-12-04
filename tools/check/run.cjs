@@ -146,6 +146,10 @@ const CHECKS = [
   ['Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn', 'watertight.js', '__checkWatertight', 0, { pasirris: 881, whole: 44, trial: 13 }],
   ['Nothing is seen through under a road\'s or a kerb\'s edge: no slit to the ground under a small step (rule S4)', 'watertight.js', '__checkSeeThrough', 0, { whole: 242, pasirris: 1367 }],
   ['The ground never stands over a kerb, a road\'s edge or a wall\'s top beside it', 'watertight.js', '__checkGroundOverTops', 0, { pasirris: 4, whole: 1 }],
+  // (The user's flicker pin, 1367.2,601.1, 3 Dec: two surfaces in one place
+  // fight in the depth test. Held at main's counts on the user's tap
+  // (02:21 UTC, 4 Dec: "Hold today's counts, fix down"), to go down only.)
+  ['No two different surfaces lie in the same place (no flicker)', 'overlap.js', '__checkOverlap', 0, { whole: 1470, pasirris: 400, trial: 141 }],
   // (The whole map's held at 31, the user's call on 24 Nov (00:27 UTC):
   // ten more with the one-sheet lawn, 0.1 to 2.4 cm low; may only go down.)
   ['An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top', 'outline.js', '__checkIslandTops', 0, { whole: 31, trial: 6 }],
