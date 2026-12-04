@@ -11416,15 +11416,12 @@ export async function buildPasirRisCourse(
         if (d > halfNear(i, seg, uc) + 0.9) return;
         const at = ECUM[i][seg] + uc * (ECUM[i][seg + 1] - ECUM[i][seg]);
         if (at < (JX.trimA[i] || 0) - 0.05 || at > ELEN[i] - (JX.trimB[i] || 0) + 0.05) return;
-        const DBG = Math.hypot(x - 1367.1, z - 601) < 1.5;
-        if (DBG) console.log(`owned? ${i} ${seg} y ${y.toFixed(2)} road ${((hasProfile[i] ? deckAtHit(i, seg, uc) : heightAt(x, z)) + ROAD_LIFT).toFixed(2)} tile ${tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)}`);
         if (Math.abs((hasProfile[i] ? deckAtHit(i, seg, uc) : heightAt(x, z)) + ROAD_LIFT - y) > 0.5) return;
         // (Drawn in this tile, what was drawn answers: see gapsOf.)
         if (tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) === k) return;
         const clear = (px: number, pz: number) => wallClear(i, px, pz, y);
         let ok = clear(cx, cz);
         for (let q = 0; q < 8 && ok; q++) ok = clear(cx + Math.cos((q * Math.PI) / 4) * R, cz + Math.sin((q * Math.PI) / 4) * R);
-        if (DBG) console.log(`owned clear ${ok} c ${cx.toFixed(2)},${cz.toFixed(2)} ${[0, 1, 2, 3, 4, 5, 6, 7].map((q) => +clear(cx + Math.cos((q * Math.PI) / 4) * R, cz + Math.sin((q * Math.PI) / 4) * R)).join('')} cov ${coveredBy(i, cx, cz, y, true)} j ${inJoint(cx, cz, y)} g ${inGore(cx, cz)} n ${inNose(cx, cz)} p ${onPaved(cx, cz, y)}`);
         hit = ok;
       });
       return hit;
@@ -14603,6 +14600,25 @@ export async function buildPasirRisCourse(
    * counted back from the far end) and the far end (ie: GORE across, where
    * the verge's own pieces carry on).
    */
+  let zebraGrid: Map<number, number[]> | null = null;
+  /** Within `along` m (along the road) of a zebra crossing's stripes? */
+  const nearZebra = (x: number, z: number, along: number) => {
+    if (!zebraGrid) {
+      zebraGrid = new Map();
+      crossings.forEach((c, q) => {
+        const k = Math.floor(c.c[0] / 16) * 100003 + Math.floor(c.c[1] / 16);
+        (zebraGrid!.get(k) ?? zebraGrid!.set(k, []).get(k)!).push(q);
+      });
+    }
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const q of zebraGrid.get((Math.floor(x / 16) + i) * 100003 + Math.floor(z / 16) + j) ?? []) {
+          const c = crossings[q];
+          const vx = x - c.c[0], vz = z - c.c[1];
+          if (Math.abs(vx * c.t[0] + vz * c.t[1]) < CROSS_W / 2 + along && Math.abs(vx * c.t[1] - vz * c.t[0]) < c.half + 0.5) return true;
+        }
+    return false;
+  };
   const noseShape = (N: NoseCand) => {
     const R = N.rows;
     let most = R[0];
@@ -14639,6 +14655,9 @@ export async function buildPasirRisCourse(
     const ie = far;
     let ic = -1;
     for (let q = ie; q >= 0 && wAt[q] >= 0.5; q--) ic = q;
+    // (Its point clear of any zebra crossing by 2.5 m: at -1610.9,1137.5 the
+    // point stood in the crossing over the road's mouth.)
+    while (ic >= 0 && ic < ie && R.slice(ic, ic + 1).some((r) => nearZebra((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2, 2.5))) ic++;
     if (ic < 0 || ie - ic < 6) return { why: `too short: ${ic} ${ie}`, lowA, Lc, Hc, X, ic, ie };
     // (Two roads side by side under GORE apart for more than 150 m are not a nose.)
     if (R[ie].s - R[ic].s > 150) return { why: `too long: ${(R[ie].s - R[ic].s).toFixed(0)} m`, lowA, Lc, Hc, X, ic, ie };
@@ -14653,7 +14672,47 @@ export async function buildPasirRisCourse(
     // island: across a row, the island read 1.0 m wide where it is 0.68.)
     const S = noseShape(N);
     if (S.why) return ((noseWhy = S.why), null);
-    const { lowA, Lc, ic, ie } = S;
+    const { lowA, Lc, ic } = S;
+    let ie = S.ie;
+    let kerbAt: (x: number, z: number, y: number) => boolean = () => false;
+    // (Carried on past the old island's own rounded end, where that stands
+    // past the far row: at a level gore the old island begins with its own
+    // nose round the gore's end, and the new one stopped square in front of
+    // it with a gap of road between, -1888.5,3553.6. To the first two rows
+    // with the old kerb along both its edges.)
+    {
+      const kb = accs.get('kerb');
+      const last = Math.min(R.length - 1, ie + 25);
+      if (kb && last > ie) {
+        let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+        for (let q = ie; q <= last; q++) for (const p of [Lc[q], S.X[q].P]) (bx0 = Math.min(bx0, p[0] - 1)), (bx1 = Math.max(bx1, p[0] + 1)), (bz0 = Math.min(bz0, p[1] - 1)), (bz1 = Math.max(bz1, p[1] + 1));
+        const T: number[] = [];
+        for (let t = 0; t + 2 < kb.idx.length; t += 3) {
+          const xs = [0, 1, 2].map((c) => kb.pos[kb.idx[t + c] * 3]), zs = [0, 1, 2].map((c) => kb.pos[kb.idx[t + c] * 3 + 2]);
+          if (Math.max(...xs) < bx0 || Math.min(...xs) > bx1 || Math.max(...zs) < bz0 || Math.min(...zs) > bz1) continue;
+          T.push(t);
+        }
+        kerbAt = (x: number, z: number, y: number) =>
+          T.some((t) => {
+            const P = kb.pos, a = kb.idx[t] * 3, b = kb.idx[t + 1] * 3, c = kb.idx[t + 2] * 3;
+            const d0 = (P[b + 2] - P[c + 2]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 2] - P[c + 2]);
+            if (Math.abs(d0) < 1e-9) return false;
+            const l1 = ((P[b + 2] - P[c + 2]) * (x - P[c]) + (P[c] - P[b]) * (z - P[c + 2])) / d0, l2 = ((P[c + 2] - P[a + 2]) * (x - P[c]) + (P[a] - P[c]) * (z - P[c + 2])) / d0, l3 = 1 - l1 - l2;
+            return l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6 && Math.abs(l1 * P[a + 1] + l2 * P[b + 1] + l3 * P[c + 1] - y) < 0.5;
+          });
+        const both = (q: number) => {
+          const PL = Lc[q], PH = S.X[q].P, w = S.X[q].d || 1;
+          const u: XZ = [(PH[0] - PL[0]) / w, (PH[1] - PL[1]) / w];
+          const yl = (lowA ? R[q].ya : R[q].yb) + ROAD_LIFT, yh = S.X[q].y + ROAD_LIFT;
+          return kerbAt(PL[0] + u[0] * 0.12, PL[1] + u[1] * 0.12, yl) && kerbAt(PH[0] - u[0] * 0.12, PH[1] - u[1] * 0.12, yh);
+        };
+        for (let q = ie; q < last; q++)
+          if (both(q) && both(q + 1)) {
+            ie = Math.min(R.length - 1, q + 1);
+            break;
+          }
+      }
+    }
     const across = (q: number) => S.X[q];
     const rows0 = R.slice(ic, ie + 1).map((r, q) => {
       const PL = Lc[ic + q], h = across(ic + q), PH = h.P;
@@ -14718,6 +14777,25 @@ export async function buildPasirRisCourse(
       });
     };
     const fL = fill(dL), fH = fill(dH);
+    // (At the far end, onto the old island's own kerbs: an island drawn on
+    // its own at a level gore stands a few centimetres out past the roads'
+    // edges, and the new one met it with a step in both kerbs and a jog in
+    // the yellow line, -1888.5,3553.6. Its kerbs' outer edge read across
+    // the last row, the offsets eased onto it over the last 6 m.)
+    {
+      const e = rows0[rows0.length - 1];
+      const outer = (P: XZ, out: XZ, y: number) => {
+        for (let o = 0.4; o >= -0.4; o -= 0.01) if (kerbAt(P[0] + out[0] * o, P[1] + out[1] * o, y)) return o;
+        return NaN;
+      };
+      const gL = outer(e.PL, [-e.u[0], -e.u[1]], e.yl), gH = outer(e.PH, e.u, e.yh);
+      const sE0 = e.s;
+      rows0.forEach((r, q) => {
+        const t = smoothstep(sE0 - 6, sE0, r.s);
+        if (gL === gL) fL[q] = lerp(fL[q], gL - 0.03, t);
+        if (gH === gH) fH[q] = lerp(fH[q], gH - 0.03, t);
+      });
+    }
     const rows = rows0.map((r, q) => {
       const PL = atP(r.PL, r.u, -fL[q]), PH = atP(r.PH, r.u, fH[q]);
       return { ...r, PL, PH, w: r.w + fL[q] + fH[q] };
