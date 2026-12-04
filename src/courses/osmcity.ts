@@ -14820,6 +14820,7 @@ export async function buildPasirRisCourse(
       if (ie - ic < 6) return ((noseWhy = 'old point too near its far end'), null);
     }
     let kerbAt: (x: number, z: number, y: number) => boolean = () => false;
+    let kerbY: (x: number, z: number, y: number) => number = () => NaN;
     // (Carried on past the old island's own rounded end, where that stands
     // past the far row: at a level gore the old island begins with its own
     // nose round the gore's end, and the new one stopped square in front of
@@ -14837,14 +14838,18 @@ export async function buildPasirRisCourse(
           if (Math.max(...xs) < bx0 || Math.min(...xs) > bx1 || Math.max(...zs) < bz0 || Math.min(...zs) > bz1) continue;
           T.push(t);
         }
-        kerbAt = (x: number, z: number, y: number) =>
-          T.some((t) => {
+        kerbY = (x: number, z: number, y: number) => {
+          for (const t of T) {
             const P = kb.pos, a = kb.idx[t] * 3, b = kb.idx[t + 1] * 3, c = kb.idx[t + 2] * 3;
             const d0 = (P[b + 2] - P[c + 2]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 2] - P[c + 2]);
-            if (Math.abs(d0) < 1e-9) return false;
+            if (Math.abs(d0) < 1e-9) continue;
             const l1 = ((P[b + 2] - P[c + 2]) * (x - P[c]) + (P[c] - P[b]) * (z - P[c + 2])) / d0, l2 = ((P[c + 2] - P[a + 2]) * (x - P[c]) + (P[a] - P[c]) * (z - P[c + 2])) / d0, l3 = 1 - l1 - l2;
-            return l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6 && Math.abs(l1 * P[a + 1] + l2 * P[b + 1] + l3 * P[c + 1] - y) < 0.5;
-          });
+            const h = l1 * P[a + 1] + l2 * P[b + 1] + l3 * P[c + 1];
+            if (l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6 && Math.abs(h - y) < 0.5) return h;
+          }
+          return NaN;
+        };
+        kerbAt = (x: number, z: number, y: number) => kerbY(x, z, y) === kerbY(x, z, y);
         const both = (q: number) => {
           const PL = Lc[q], PH = S.X[q].P, w = S.X[q].d || 1;
           const u: XZ = [(PH[0] - PL[0]) / w, (PH[1] - PL[1]) / w];
@@ -14958,6 +14963,7 @@ export async function buildPasirRisCourse(
     };
     const fL = fill(dL), fH = fill(dH);
     let seamKerb: number[] = [];
+    let kTopL = NaN, kTopH = NaN;
     // (Each kerb's top from the lip in (the lip is 0.03 more), row by row: eased onto the old island's at the far end.)
     const kwL = rows0.map(() => 0.35), kwH = rows0.map(() => 0.36);
     // (At the far end, onto the old island's own kerbs: an island drawn on
@@ -14980,18 +14986,23 @@ export async function buildPasirRisCourse(
         return NaN;
       };
       const side = (P: XZ, out: XZ, y: number) => {
-        const pts: XZ[] = [], ws: number[] = [];
+        const pts: XZ[] = [], ws: number[] = [], tops: number[] = [];
         for (const dd of [0.1, 0.3, 0.6, 1.0]) {
           const Q: XZ = [P[0] + T[0] * dd, P[1] + T[1] * dd];
           const o = outer(Q, out, y);
           if (o !== o) continue;
           pts.push([Q[0] + out[0] * o, Q[1] + out[1] * o]);
           const i = inner(Q, out, y, o);
-          if (i === i) ws.push(o - i);
+          if (i === i) {
+            ws.push(o - i);
+            // (Its top's height over the road, across its middle.)
+            const h = kerbY(Q[0] + out[0] * (o + i) / 2, Q[1] + out[1] * (o + i) / 2, y);
+            if (h === h && dd <= 0.3) tops.push(h - y);
+          }
         }
         if (pts.length < 2) return null;
         ws.sort((p, q) => p - q);
-        return { A: pts[0], B: pts[pts.length - 1], w: ws.length ? ws[Math.floor(ws.length / 2)] : NaN };
+        return { A: pts[0], B: pts[pts.length - 1], w: ws.length ? ws[Math.floor(ws.length / 2)] : NaN, top: tops.length ? tops.reduce((p, q) => p + q) / tops.length : NaN };
       };
       /** Where the line A-B crosses the line from P along out: how far out. */
       const cross = (P: XZ, out: XZ, A: XZ, B: XZ) => {
@@ -15007,16 +15018,21 @@ export async function buildPasirRisCourse(
         if (!t) return;
         if (gL) {
           const o = cross(r.PL, [-r.u[0], -r.u[1]], gL.A, gL.B);
-          if (o === o && Math.abs(o - 0.03 - fL[q]) < 0.3) fL[q] = lerp(fL[q], o - 0.03, t);
+          // (Never in past where the road's paving begins: there the kerb
+          // drew back off the road and left a slit of ground 2 to 5 cm wide
+          // beside it, -1358.6,3336.7.)
+          if (o === o && Math.abs(o - 0.03 - fL[q]) < 0.3) fL[q] = lerp(fL[q], Math.max(o - 0.03, fL[q] - 0.02), t);
           if (gL.w > 0.2 && gL.w < 0.5) kwL[q] = lerp(kwL[q], gL.w - 0.03, t);
         }
         if (gH) {
           const o = cross(r.PH, r.u, gH.A, gH.B);
-          if (o === o && Math.abs(o - 0.03 - fH[q]) < 0.3) fH[q] = lerp(fH[q], o - 0.03, t);
+          if (o === o && Math.abs(o - 0.03 - fH[q]) < 0.3) fH[q] = lerp(fH[q], Math.max(o - 0.03, fH[q] - 0.02), t);
           if (gH.w > 0.2 && gH.w < 0.5) kwH[q] = lerp(kwH[q], gH.w - 0.03, t);
         }
       });
       seamKerb = [gL?.w ?? NaN, gH?.w ?? NaN, fL[fL.length - 1], fH[fH.length - 1]].map((v) => +v.toFixed(3));
+      kTopL = gL?.top ?? NaN;
+      kTopH = gH?.top ?? NaN;
     }
     const rows = rows0.map((r, q) => {
       const PL = atP(r.PL, r.u, -fL[q]), PH = atP(r.PH, r.u, fH[q]);
@@ -15038,8 +15054,23 @@ export async function buildPasirRisCourse(
     const X = rows.map((r, q) => {
       const two = kwL[q] + kwH[q], bL = r.w >= two ? kwL[q] : r.w / 2, bH = r.w >= two ? kwH[q] : r.w / 2;
       const ease = Math.max(0, 1 - (r.s - sC) / 5);
-      const TL = r.yl + 0.03 + (tilt ? Math.max(0, dTip) * ease : 0);
-      const TH = tilt ? Math.max(TL, r.yh + 0.03 + Math.max(0, -dTip) * ease) : Math.max(TL, r.yh + 0.03 - Math.max(0, dTip) * ease);
+      // (And at the far end onto the old kerbs' own tops, over the last 6
+      // m: those stand 1 to 5 cm off 3 cm over their roads, and the two
+      // kerbs met with a step, -1879.1,3553.4 and -901.1,2113.7.)
+      const gS = smoothstep(sE - 6, sE, r.s);
+      const kL = kTopL === kTopL ? gS * Math.max(-0.06, Math.min(0.06, kTopL - 0.03)) : 0;
+      const kH = kTopH === kTopH ? gS * Math.max(-0.06, Math.min(0.06, kTopH - 0.03)) : 0;
+      const TL = r.yl + 0.03 + kL + (tilt ? Math.max(0, dTip) * ease : 0);
+      // (On a level nose each kerb on its own road, the grass a bank
+      // between: where the roads cross over in height along it, the higher
+      // kerb held up to the lower's height stood 10 cm over its road,
+      // -1879.1,3553.4. Both still meet at the point, the one eased onto the
+      // other over 5 m: a 2.5 cm step round it at 191.9,-326.)
+      const TH = level
+        ? r.yh + 0.03 + kH - (tilt && dTip > 0 ? 0 : dTip * ease)
+        : tilt
+          ? Math.max(TL, r.yh + 0.03 + kH + Math.max(0, -dTip) * ease)
+          : Math.max(TL, r.yh + 0.03 + kH - Math.max(0, dTip) * ease);
       const FT = Math.max(TH, r.yh + parapetTop(r.yh - r.yl));
       return { ...r, bL, bH, TL, TH, FT, OL: at(r.PL, r.u, -0.03), QL: at(r.PL, r.u, bL), QH: at(r.PH, r.u, -bH), OH: at(r.PH, r.u, 0.03), m: r.w - bL - bH };
     });
@@ -15310,7 +15341,7 @@ export async function buildPasirRisCourse(
     }
     const r0w = N.rows[ic];
     const tile = tileKey((r0w.a[0] + r0w.b[0]) / 2, (r0w.a[1] + r0w.b[1]) / 2);
-    const info = { mids: X.map((x) => [+((x.PL[0] + x.PH[0]) / 2).toFixed(3), +((x.PL[1] + x.PH[1]) / 2).toFixed(3)]), weldWhy, hadYellow, edgeInfo, A: N.A, B: N.B, lowA, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
+    const info = { kTop: [kTopL, kTopH], level, mids: X.map((x) => [+((x.PL[0] + x.PH[0]) / 2).toFixed(3), +((x.PL[1] + x.PH[1]) / 2).toFixed(3)]), weldWhy, hadYellow, edgeInfo, A: N.A, B: N.B, lowA, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
     // (All in one tile, or not at all: the cut and the new pieces are made per tile.)
     for (const c of zone) if (tileKey(c.bb[0], c.bb[1]) !== tile || tileKey(c.bb[2], c.bb[3]) !== tile) return ((noseWhy = `crosses tiles at ${c.bb.map((v) => v.toFixed(1))}`), null);
     return { tile, road, zone, add, surf, info, welds: [wL?.S, wH?.S].filter((w): w is XZ => !!w) };
