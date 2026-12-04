@@ -14582,6 +14582,39 @@ export async function buildPasirRisCourse(
     // found one at 1361.6,592.1 on the Tampines Viaduct, 3 Dec.)
     const fresh: number[] = [];
     for (let i = nv; i < a.pos.length / 3; i++) fresh.push(i);
+    // (New corners within 2 mm of each other made one corner, across: two
+    // road strips cut by today's island already met 0.7 mm apart at the
+    // island's edge, and the cut kept the wedge between them right across
+    // the TPE and the Tampines Viaduct at 1353.8,597.6 and 1361.6,592.1,
+    // under 1 mm wide. Each keeps its own height.)
+    {
+      const SNAP = 0.002, cell = new Map<string, number[]>();
+      // (Onto the corners already there first, which stay put: the
+      // viaduct's strip ended on a corner today's island cut had made,
+      // 1.7 mm from the new one, 1361.6,592.1.)
+      for (let v = 0; v < nv; v++) {
+        const x = a.pos[v * 3], z = a.pos[v * 3 + 2];
+        if (x < bb[0] - 1 || x > bb[2] + 1 || z < bb[1] - 1 || z > bb[3] + 1) continue;
+        const key = `${Math.floor(x / SNAP)},${Math.floor(z / SNAP)}`;
+        (cell.get(key) ?? cell.set(key, []).get(key)!).push(v);
+      }
+      for (const v of fresh) {
+        const x = a.pos[v * 3], z = a.pos[v * 3 + 2];
+        const ci = Math.floor(x / SNAP), cj = Math.floor(z / SNAP);
+        let to = -1;
+        for (let di = -1; di <= 1 && to < 0; di++)
+          for (let dj = -1; dj <= 1 && to < 0; dj++)
+            for (const w of cell.get(`${ci + di},${cj + dj}`) ?? [])
+              if (Math.hypot(a.pos[w * 3] - x, a.pos[w * 3 + 2] - z) < SNAP && Math.abs(a.pos[w * 3 + 1] - a.pos[v * 3 + 1]) < 0.02) {
+                to = w;
+                break;
+              }
+        if (to >= 0) {
+          a.pos[v * 3] = a.pos[to * 3];
+          a.pos[v * 3 + 2] = a.pos[to * 3 + 2];
+        } else (cell.get(`${ci},${cj}`) ?? cell.set(`${ci},${cj}`, []).get(`${ci},${cj}`)!).push(v);
+      }
+    }
     const freshAt = new Map<number, number[]>();
     for (const v of fresh) {
       const c = Math.floor(a.pos[v * 3]) * 100003 + Math.floor(a.pos[v * 3 + 2]);
@@ -15261,6 +15294,12 @@ export async function buildPasirRisCourse(
       // goes, rule S3: stopped at the island's top, it stood on the island
       // as a parapet would, 1356.1,591.)
       const foot = (x: typeof a, q2: number) => Math.min(midY(q2, 0) - 0.02, heightAt(x.QH[0], x.QH[1]) - 0.3);
+      // (None where it stands no higher than the island's top: all of it
+      // then lies under the island, unseen, and its ends stood as square
+      // stubs by the wall-end check's reading, 0.3 to 0.44 m over the
+      // ground beneath, -210.4,2712.6 and 8 more. Rule S3 asks a wall only
+      // where it stands over the kerb.)
+      if (a.FT - midY(q, 0) < 0.02 && b.FT - midY(q + 1, 0) < 0.02) continue;
       face('deck', a.QH, b.QH, foot(a, q), a.FT, foot(b, q + 1), b.FT);
       // (Its collider from the island's top up: see noseOver.)
       face('deck', a.QH, b.QH, midY(q, 0) - 0.02, a.FT, midY(q + 1, 0) - 0.02, b.FT, true, true);
