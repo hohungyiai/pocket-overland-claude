@@ -15013,16 +15013,23 @@ export async function buildPasirRisCourse(
       return { ...r, PL, PH, w: r.w + fL[q] + fH[q] };
     });
     const edgeInfo = { seamKerb, dL: dL.map((v) => (v === null ? null : +v.toFixed(3))), dH: dH.map((v) => (v === null ? null : +v.toFixed(3))) };
-    // (A fallback, not a nose: where the roads are not level at the point, the old pieces stay.)
+    // (Where the roads stand apart in height at the point, the point's top
+    // is level with the higher road's kerb, and the lower kerb eases down to
+    // its own road over 5 m: the kerb beside the lower road stands up to
+    // 15 cm there, and neither road steps down onto the island. Nine ramp
+    // noses stood 4 to 11 cm apart at their points, as at -441.6,-121.4.
+    // Past 12 cm, a fallback: the old pieces stay.)
     const dTip = rows[0].yh - rows[0].yl;
-    if (Math.abs(dTip) > 0.03) return ((noseWhy = `not level at the point: ${dTip.toFixed(3)}`), null);
+    if (Math.abs(dTip) > 0.12) return ((noseWhy = `not level at the point: ${dTip.toFixed(3)}`), null);
+    const tilt = Math.abs(dTip) > 0.03;
     const n = rows.length, sC = rows[0].s, sE = rows[n - 1].s;
     const at = (p: XZ, u: XZ, o: number): XZ => [p[0] + u[0] * o, p[1] + u[1] * o];
     // The cross-section at each row.
     const X = rows.map((r, q) => {
       const two = kwL[q] + kwH[q], bL = r.w >= two ? kwL[q] : r.w / 2, bH = r.w >= two ? kwH[q] : r.w / 2;
-      const TL = r.yl + 0.03;
-      const TH = Math.max(TL, r.yh + 0.03 - Math.max(0, dTip) * Math.max(0, 1 - (r.s - sC) / 5));
+      const ease = Math.max(0, 1 - (r.s - sC) / 5);
+      const TL = r.yl + 0.03 + (tilt ? Math.max(0, dTip) * ease : 0);
+      const TH = tilt ? Math.max(TL, r.yh + 0.03 + Math.max(0, -dTip) * ease) : Math.max(TL, r.yh + 0.03 - Math.max(0, dTip) * ease);
       const FT = Math.max(TH, r.yh + parapetTop(r.yh - r.yl));
       return { ...r, bL, bH, TL, TH, FT, OL: at(r.PL, r.u, -0.03), QL: at(r.PL, r.u, bL), QH: at(r.PH, r.u, -bH), OH: at(r.PH, r.u, 0.03), m: r.w - bL - bH };
     });
