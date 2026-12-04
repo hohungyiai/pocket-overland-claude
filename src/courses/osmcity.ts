@@ -14618,7 +14618,9 @@ export async function buildPasirRisCourse(
         for (const q of zebraGrid.get((Math.floor(x / 16) + i) * 100003 + Math.floor(z / 16) + j) ?? []) {
           const c = crossings[q];
           const vx = x - c.c[0], vz = z - c.c[1];
-          if (Math.abs(vx * c.t[0] + vz * c.t[1]) < CROSS_W / 2 + along && Math.abs(vx * c.t[1] - vz * c.t[0]) < c.half + 0.5) return true;
+          // (Its stripes and its stop line, as onCross reads them: at -1610.9,1137.5 the point stood on the stop line.)
+          const al = vx * c.t[0] + vz * c.t[1];
+          if (al > -CROSS_W / 2 - along && al < STOP_AT - CROSS_FROM - CROSS_W / 2 + 0.2 + along && Math.abs(vx * c.t[1] - vz * c.t[0]) < c.half + 0.5) return true;
         }
     return false;
   };
@@ -14660,7 +14662,9 @@ export async function buildPasirRisCourse(
     for (let q = ie; q >= 0 && wAt[q] >= 0.5; q--) ic = q;
     // (Its point clear of any zebra crossing by 2.5 m: at -1610.9,1137.5 the
     // point stood in the crossing over the road's mouth.)
-    while (ic >= 0 && ic < ie && R.slice(ic, ic + 1).some((r) => nearZebra((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2, 2.5))) ic++;
+    // (Its middle and both its sides: the point lies between two roads'
+    // crossings, and its middle cleared both while its sides stood on them.)
+    while (ic >= 0 && ic < ie && [R[ic].a, R[ic].b, [(R[ic].a[0] + R[ic].b[0]) / 2, (R[ic].a[1] + R[ic].b[1]) / 2]].some((p) => nearZebra(p[0], p[1], 2.5))) ic++;
     if (ic < 0 || ie - ic < 6) return { why: `too short: ${ic} ${ie}`, lowA, Lc, Hc, X, ic, ie };
     // (Two roads side by side under GORE apart for more than 150 m are not a nose.)
     if (R[ie].s - R[ic].s > 150) return { why: `too long: ${(R[ie].s - R[ic].s).toFixed(0)} m`, lowA, Lc, Hc, X, ic, ie };
@@ -14876,6 +14880,29 @@ export async function buildPasirRisCourse(
       road.push(nosePiece([a.PL, b.PL, b.PH, a.PH]));
       zone.push(nosePiece([at(a.PL, a.u, -NOSE_PAD), at(b.PL, b.u, -NOSE_PAD), at(b.PH, b.u, NOSE_PAD), at(a.PH, a.u, NOSE_PAD)]));
     }
+    // (Only where an island stands already: two roads drawn as one, a
+    // two-way street with a dashed line down its middle, have none, and a
+    // new one stood in its lanes, -1612,1142.)
+    {
+      const kb = accs.get('kerb');
+      let had = false;
+      if (kb)
+        for (let t = 0; t + 2 < kb.idx.length && !had; t += 3) {
+          const I = [kb.idx[t], kb.idx[t + 1], kb.idx[t + 2]];
+          const cx = (kb.pos[I[0] * 3] + kb.pos[I[1] * 3] + kb.pos[I[2] * 3]) / 3, cz = (kb.pos[I[0] * 3 + 2] + kb.pos[I[1] * 3 + 2] + kb.pos[I[2] * 3 + 2]) / 3;
+          if (road.some((c) => c.hp.every((h) => h[0] * cx + h[1] * cz + h[2] < 0))) had = true;
+        }
+      if (!had) return ((noseWhy = 'no old island in this tile'), null);
+      // (Nor over lane lines: there the two roads are drawn as one, their
+      // lanes marked, and an island ran down the middle of them.)
+      const wt = accs.get('white');
+      if (wt)
+        for (let t = 0; t + 2 < wt.idx.length; t += 3) {
+          const I = [wt.idx[t], wt.idx[t + 1], wt.idx[t + 2]];
+          const cx = (wt.pos[I[0] * 3] + wt.pos[I[1] * 3] + wt.pos[I[2] * 3]) / 3, cz = (wt.pos[I[0] * 3 + 2] + wt.pos[I[1] * 3 + 2] + wt.pos[I[2] * 3 + 2]) / 3;
+          if (road.some((c) => c.hp.every((h) => h[0] * cx + h[1] * cz + h[2] < -0.05))) return ((noseWhy = 'lane lines where the island would be'), null);
+        }
+    }
     // The old verge's grass across the far row, just past it (f 0 at the wall, 1 at the lower kerb).
     const FS = [0, 1 / 3, 2 / 3, 1];
     const lw = accs.get('lawn');
@@ -15017,7 +15044,17 @@ export async function buildPasirRisCourse(
       const A3 = V(b0.v), B3 = V(mate.v);
       return { S, al: (b0.al + mate.al) / 2, A3, B3, mid: [(A3[0] + B3[0]) / 2, (A3[1] + B3[1]) / 2, (A3[2] + B3[2]) / 2] as [number, number, number] };
     };
-    const wL = weldAt(e.PL, -1), wH = weldAt(e.PH, 1);
+    // (Only where the old pieces had one: roads with no edge lines have no
+    // yellow round their islands, and the new line hung at its ends over
+    // bare road, -910.5,2114.9.)
+    let hadYellow = false;
+    if (yw)
+      for (let t = 0; t + 2 < yw.idx.length && !hadYellow; t += 3) {
+        const I = [yw.idx[t], yw.idx[t + 1], yw.idx[t + 2]];
+        const cx = (yw.pos[I[0] * 3] + yw.pos[I[1] * 3] + yw.pos[I[2] * 3]) / 3, cz = (yw.pos[I[0] * 3 + 2] + yw.pos[I[1] * 3 + 2] + yw.pos[I[2] * 3 + 2]) / 3;
+        if (zone.some((c) => c.hp.every((h) => h[0] * cx + h[1] * cz + h[2] < 0))) hadYellow = true;
+      }
+    const wL = hadYellow ? weldAt(e.PL, -1) : null, wH = hadYellow ? weldAt(e.PH, 1) : null;
     const pastWeld = (w: ReturnType<typeof weldAt>, p: XZ) => !!w && (p[0] - w.S[0]) * Te[0] + (p[1] - w.S[1]) * Te[1] > w.al - 0.3;
     if (wL) line.push([...wL.mid]);
     for (let q = n - 1; q >= 1; q--) {
@@ -15035,6 +15072,7 @@ export async function buildPasirRisCourse(
       line.push([p[0], X[q].yh + 0.02, p[1]]);
     }
     if (wH) line.push([...wH.mid]);
+    if (!hadYellow) line.length = 0;
     const welded = new Set([wL ? 0 : -1, wH ? line.length - 1 : -1]);
     // (Laid on the paving as drawn under it: the road's own height formula
     // read 8 to 10 cm over the TPE's paving 0.35 m out from its edge, at
