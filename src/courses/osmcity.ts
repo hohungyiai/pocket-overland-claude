@@ -11473,7 +11473,7 @@ export async function buildPasirRisCourse(
     // Asked of the roads' lines, not of what is drawn: a road's side may lie
     // in the next tile, not built yet. Past the end of every road, where a
     // split's through road hands on to its branch, nobody draws it.)
-    const owned = (x: number, z: number, y: number, nx: number, nz: number) => {
+    const owned = (x: number, z: number, y: number, nx: number, nz: number, walled = false) => {
       let hit = false;
       // (Its wall's end is cut back to where a circle the size of a nose's
       // round, just past the road's edge, lies clear of all other paving:
@@ -11482,6 +11482,15 @@ export async function buildPasirRisCourse(
       const cx = x + nx * 0.14, cz = z + nz * 0.14;
       roads.each(x, z, 16, (i, seg) => {
         if (hit || JX.internal[i]) return;
+        // (Asked for a kerb's side: only a road with a profile draws a wall
+        // of its own. A road on the ground in the next tile has none, and
+        // taking it for the owner left the kerb's side open over a drop of
+        // 8 to 40 cm, the ground seen under it, at 322 places along tile
+        // edges, 1832.4,-598.8 the deepest. Nor does one with a profile
+        // where the ground falls less than WALL_FROM past it, as its own
+        // wall asks, 0.6 and 1.6 m out: 12 places more, 1798.0,2016.6.)
+        if (walled && !hasProfile[i]) return;
+        if (walled && y - Math.min(heightAt(x + nx * 0.6, z + nz * 0.6), heightAt(x + nx * 1.6, z + nz * 1.6)) < WALL_FROM + 0.05) return;
         const P = EP[i], a = P[seg], b = P[seg + 1];
         const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1;
         const u = ((x - a[0]) * dx + (z - a[1]) * dz) / L2;
@@ -11915,7 +11924,7 @@ export async function buildPasirRisCourse(
           // drawn 6 mm from that wall, in another shade, the two flickering
           // in turn as the camera came near, 1367.2,601.1, the user's pin,
           // 3 Dec. See owned.)
-          if (owned((ax + bx) / 2, (az + bz) / 2, (ya + yb) / 2, nx, nz)) continue;
+          if (owned((ax + bx) / 2, (az + bz) / 2, (ya + yb) / 2, nx, nz, true)) continue;
           // (A deck's kerb, the ground well down under the road itself: as
           // deep as its edge beam, not to the ground. Down to the ground, a
           // gap of 0.4 m in a flyover's beam stood a needle 10 m tall up to
