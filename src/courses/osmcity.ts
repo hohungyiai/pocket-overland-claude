@@ -14757,6 +14757,8 @@ export async function buildPasirRisCourse(
     const { lowA, Lc } = S;
     let ic = S.ic;
     let ie = S.ie;
+    let oldAt: (x: number, z: number, y: number) => boolean = () => true;
+    let level = false;
     // (Its point no further out than the old island's own, where the two
     // roads stand level there: the paving between two roads side by side
     // is road, the user's rule (23:07 UTC, 11 Nov), and a point carried out
@@ -14777,7 +14779,7 @@ export async function buildPasirRisCourse(
           if (Math.max(...xs) < bx0 || Math.min(...xs) > bx1 || Math.max(...zs) < bz0 || Math.min(...zs) > bz1) continue;
           T.push([a, t]);
         }
-      const oldAt = (x: number, z: number, y: number) =>
+      oldAt = (x: number, z: number, y: number) =>
         T.some(([a, t]) => {
           const P = a.pos, i0 = a.idx[t] * 3, i1 = a.idx[t + 1] * 3, i2 = a.idx[t + 2] * 3;
           const d0 = (P[i1 + 2] - P[i2 + 2]) * (P[i0] - P[i2]) + (P[i2] - P[i1]) * (P[i0 + 2] - P[i2 + 2]);
@@ -14788,7 +14790,8 @@ export async function buildPasirRisCourse(
       // (Level all along: a ramp parting from its road anywhere along the nose keeps the point where the gap opens.)
       let dyMax = 0;
       for (let q = ic; q <= ie; q++) dyMax = Math.max(dyMax, Math.abs(R[q].ya - R[q].yb));
-      if (dyMax <= GORE_STEP) {
+      level = dyMax <= GORE_STEP;
+      if (level) {
         let q = ic;
         for (; q <= qEnd; q++) {
           const a = Lc[q], b = S.X[q].P;
@@ -14815,9 +14818,9 @@ export async function buildPasirRisCourse(
     {
       const kb = accs.get('kerb');
       const last = Math.min(R.length - 1, ie + 25);
-      if (kb && last > ie) {
+      if (kb) {
         let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
-        for (let q = ie; q <= last; q++) for (const p of [Lc[q], S.X[q].P]) (bx0 = Math.min(bx0, p[0] - 1)), (bx1 = Math.max(bx1, p[0] + 1)), (bz0 = Math.min(bz0, p[1] - 1)), (bz1 = Math.max(bz1, p[1] + 1));
+        for (let q = ic; q <= last; q++) for (const p of [Lc[q], S.X[q].P]) (bx0 = Math.min(bx0, p[0] - 1)), (bx1 = Math.max(bx1, p[0] + 1)), (bz0 = Math.min(bz0, p[1] - 1)), (bz1 = Math.max(bz1, p[1] + 1));
         const T: number[] = [];
         for (let t = 0; t + 2 < kb.idx.length; t += 3) {
           const xs = [0, 1, 2].map((c) => kb.pos[kb.idx[t + c] * 3]), zs = [0, 1, 2].map((c) => kb.pos[kb.idx[t + c] * 3 + 2]);
@@ -14838,12 +14841,47 @@ export async function buildPasirRisCourse(
           const yl = (lowA ? R[q].ya : R[q].yb) + ROAD_LIFT, yh = S.X[q].y + ROAD_LIFT;
           return kerbAt(PL[0] + u[0] * 0.12, PL[1] + u[1] * 0.12, yl) && kerbAt(PH[0] - u[0] * 0.12, PH[1] - u[1] * 0.12, yh);
         };
-        for (let q = ie; q < last; q++)
+        for (let q = ie; q < last && last > ie; q++)
           if (both(q) && both(q + 1)) {
             ie = Math.min(R.length - 1, q + 1);
             break;
           }
+        // (All in the point's tile: the cut and the new pieces are made per
+        // tile, and the old island runs on over the tile's edge. Ended short
+        // of the edge, where the old kerb runs along both its sides, so the
+        // seam lies on the old island's body: ten noses reached 2 to 5 m
+        // over a tile's edge, as at 1796.6,1388.8 and 3042.5,-1002.6.)
+        const r0 = R[ic], tk = tileKey((r0.a[0] + r0.b[0]) / 2, (r0.a[1] + r0.b[1]) / 2);
+        const inTile = (q: number) => [Lc[q], S.X[q].P].every((p) => [-4, 4].every((dx) => [-4, 4].every((dz) => tileKey(p[0] + dx, p[1] + dz) === tk)));
+        let q = ic;
+        while (q < ie && inTile(q + 1)) q++;
+        if (q < ie) {
+          while (q > ic && !(both(q) && both(q - 1))) q--;
+          if (q - ic < 6) return ((noseWhy = 'old island crosses tiles near the point'), null);
+          ie = q;
+        }
+        // (The old island runs on past the seam, its kerb along both sides
+        // for 3 rows: a short island between a nose and a zebra crossing
+        // was redrawn into a blob over the crossing's end, 2366.0,406.3.)
+        for (let k = 1; k <= 3; k++) if (ie + k >= R.length || !both(ie + k)) return ((noseWhy = 'old island ends at the seam'), null);
       }
+    }
+    // (On the old island's own ground, past its point: inset 0.25 m from
+    // each edge and down its middle, every row stands on the old kerb or
+    // grass. Ten noses grew past theirs: two islands drawn as one at
+    // -2874.9,3369.5, a square end over a zebra at -2127.5,3149.4, a
+    // bollard island stretched 8 m at -1214.1,-343.8.)
+    // (A ramp's point goes where the gap opens, ahead of the old island's,
+    // as at the TPE's nose N1: from the old island's first row there.)
+    let q0 = ic;
+    if (!level) while (q0 < ie && !oldAt((Lc[q0][0] + S.X[q0].P[0]) / 2, (Lc[q0][1] + S.X[q0].P[1]) / 2, (R[q0].ya + R[q0].yb) / 2 + ROAD_LIFT)) q0++;
+    for (let q = q0 + 2; q <= ie; q++) {
+      const PL = Lc[q], PH = S.X[q].P, w = S.X[q].d || 1;
+      if (w < 0.6) continue;
+      const u: XZ = [(PH[0] - PL[0]) / w, (PH[1] - PL[1]) / w];
+      const yl = (lowA ? R[q].ya : R[q].yb) + ROAD_LIFT, yh = S.X[q].y + ROAD_LIFT;
+      for (const [o, y] of [[0.25, yl], [w / 2, (yl + yh) / 2], [w - 0.25, yh]])
+        if (!oldAt(PL[0] + u[0] * o, PL[1] + u[1] * o, y)) return ((noseWhy = `not where the old island stood at ${(PL[0] + u[0] * o).toFixed(1)},${(PL[1] + u[1] * o).toFixed(1)}`), null);
     }
     const across = (q: number) => S.X[q];
     const rows0 = R.slice(ic, ie + 1).map((r, q) => {
