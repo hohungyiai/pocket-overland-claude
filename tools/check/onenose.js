@@ -30,20 +30,50 @@
 // meets the verge's old pieces (75.4 m): the verge beyond is the full-map
 // checks'.
 
-window.__onSlices = () => {
-  if (window.__onS) return window.__onS;
+// The slices of one nose's frame: a centre line (straight for N1; for
+// every other one-piece nose, through its rows' middles, so the slices
+// stay square across a curving island), HALF either side, judged to
+// judgeTo along. The accs of each tile read once (onTileAccs).
+const onTiles = new Map();
+const onTileAccs = (k) => onTiles.get(k) ?? onTiles.set(k, globalThis.__osm.tileAccs(k)).get(k);
+window.__onSlicesFor = (F) => {
   const d = globalThis.__osm;
-  const O = [1305, 544], D = [0.733, 0.68], dl = Math.hypot(...D), ax = D[0] / dl, az = D[1] / dl, cx = -az, cz = ax;
-  const LEN = 80, HALF = 2.5, DS = 0.25, DT = 0.025;
+  const DS = 0.25, DT = 0.025, HALF = F.half;
+  // The centre line, by length along it: position and direction at a.
+  const L = F.line, cum = [0];
+  for (let i = 1; i < L.length; i++) cum.push(cum[i - 1] + Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]));
+  const LEN = cum[cum.length - 1];
+  const frameAt = (a) => {
+    let i = 1;
+    while (i < L.length - 1 && cum[i] < a) i++;
+    const l = cum[i] - cum[i - 1] || 1, t = (a - cum[i - 1]) / l;
+    const ax = (L[i][0] - L[i - 1][0]) / l, az = (L[i][1] - L[i - 1][1]) / l;
+    return { O: [L[i - 1][0] + (L[i][0] - L[i - 1][0]) * t, L[i - 1][1] + (L[i][1] - L[i - 1][1]) * t], ax, az, cx: -az, cz: ax };
+  };
+  /** Along and across of (x, z) against the centre line (its nearest piece). */
+  const place = (x, z) => {
+    let best = { al: NaN, ac: Infinity, dd: Infinity };
+    for (let i = 1; i < L.length; i++) {
+      const l = cum[i] - cum[i - 1] || 1, ax = (L[i][0] - L[i - 1][0]) / l, az = (L[i][1] - L[i - 1][1]) / l;
+      const u = (x - L[i - 1][0]) * ax + (z - L[i - 1][1]) * az, v = (x - L[i - 1][0]) * -az + (z - L[i - 1][1]) * ax;
+      const dd = Math.hypot(u - Math.max(0, Math.min(l, u)), v);
+      if (dd < best.dd) best = { al: cum[i - 1] + u, ac: v, dd };
+    }
+    return best;
+  };
+  const bx0 = Math.min(...L.map((p) => p[0])) - HALF - 3, bx1 = Math.max(...L.map((p) => p[0])) + HALF + 3, bz0 = Math.min(...L.map((p) => p[1])) - HALF - 3, bz1 = Math.max(...L.map((p) => p[1])) + HALF + 3;
   const keys = new Set();
-  for (const a of [0, LEN]) for (const s of [-HALF, HALF]) keys.add(`${Math.floor((O[0] + ax * a + cx * s) / 200)},${Math.floor((O[1] + az * a + cz * s) / 200)}`);
+  for (let a = 0; a <= LEN + 1e-9; a += 2) {
+    const f = frameAt(a);
+    for (const s of [-HALF, 0, HALF]) keys.add(`${Math.floor((f.O[0] + f.cx * s) / 200)},${Math.floor((f.O[1] + f.cz * s) / 200)}`);
+  }
   const far = new Set(d.farTiles());
   const TOPS = ['road', 'kerb', 'lawn', 'yellow'], FACES = ['deck', 'lawnWall', 'kerbSide'];
   const tris = [], faces = [], kerbTris = [];
   const grid = new Map();
   for (const k of keys) {
     if (!far.has(k)) continue;
-    const accs = d.tileAccs(k);
+    const accs = onTileAccs(k);
     for (const [key, A] of Object.entries(accs)) {
       const top = TOPS.indexOf(key), face = FACES.includes(key);
       if (top < 0 && !face) continue;
@@ -51,8 +81,7 @@ window.__onSlices = () => {
       for (let q = 0; q < I.length; q += 3) {
         const a = I[q] * 3, b = I[q + 1] * 3, c = I[q + 2] * 3;
         // (By all three corners: a road's strip runs in long pieces, whose middles lie far off.)
-        const AL = [a, b, c].map((i) => (P[i] - O[0]) * ax + (P[i + 2] - O[1]) * az), AC = [a, b, c].map((i) => (P[i] - O[0]) * cx + (P[i + 2] - O[1]) * cz);
-        if (Math.max(...AL) < -3 || Math.min(...AL) > LEN + 3 || Math.max(...AC) < -HALF - 3 || Math.min(...AC) > HALF + 3) continue;
+        if (Math.max(P[a], P[b], P[c]) < bx0 || Math.min(P[a], P[b], P[c]) > bx1 || Math.max(P[a + 2], P[b + 2], P[c + 2]) < bz0 || Math.min(P[a + 2], P[b + 2], P[c + 2]) > bz1) continue;
         const det = (P[b + 2] - P[c + 2]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 2] - P[c + 2]);
         if (face) {
           faces.push({ key, v: [[P[a], P[a + 1], P[a + 2]], [P[b], P[b + 1], P[b + 2]], [P[c], P[c + 1], P[c + 2]]] });
@@ -80,9 +109,10 @@ window.__onSlices = () => {
   };
   const slices = [];
   for (let a = 0; a <= LEN + 1e-9; a += DS) {
+    const { O, ax, az, cx, cz } = frameAt(a);
     const pts = [];
     for (let s = -HALF; s <= HALF + 1e-9; s += DT) {
-      const x = O[0] + ax * a + cx * s, z = O[1] + az * a + cz * s;
+      const x = O[0] + cx * s, z = O[1] + cz * s;
       const h = hits(x, z);
       // (The top surface, markings aside; and the yellow line's height, and the road's under it.)
       let kind = -1, y = -Infinity, yel = NaN, road = -Infinity;
@@ -95,7 +125,7 @@ window.__onSlices = () => {
     }
     // The faces cut by this slice: [s, bottom, top, key].
     const cut = [];
-    const X0 = O[0] + ax * a, Z0 = O[1] + az * a;
+    const X0 = O[0], Z0 = O[1];
     for (const f of faces) {
       const sd = f.v.map((p) => (p[0] - X0) * ax + (p[2] - Z0) * az);
       if (Math.min(...sd) > 0 || Math.max(...sd) < 0) continue;
@@ -118,9 +148,11 @@ window.__onSlices = () => {
     const isle = i0 >= 0 && pts.slice(0, i0).some((p) => p.kind === 0) && pts.slice(i1 + 1).some((p) => p.kind === 0) ? [i0, i1] : null;
     slices.push({ a, pts, cut, isle, X0, Z0 });
   }
-  for (const sl of slices) sl.judged = sl.a <= 77 + 1e-9;
-  return (window.__onS = { slices, ax, az, cx, cz, O, DS, DT, tris, kerbTris, keys: [...keys] });
+  for (const sl of slices) sl.judged = sl.a <= F.judgeTo + 1e-9;
+  return { slices, place, half: HALF, judgeTo: F.judgeTo, DS, DT, tris, kerbTris, keys: [...keys] };
 };
+// N1's own frame, as these checks first read it.
+window.__onSlices = () => (window.__onS ??= window.__onSlicesFor({ line: [[1305, 544], [1305 + 0.733 / Math.hypot(0.733, 0.68) * 80, 544 + 0.68 / Math.hypot(0.733, 0.68) * 80]], half: 2.5, judgeTo: 77 }));
 const onOut = (bad, samples, unit = 'm') => {
   bad.sort((p, q) => q.over - p.over);
   return { samples, bad: bad.length, worst: bad, unit };
@@ -128,9 +160,9 @@ const onOut = (bad, samples, unit = 'm') => {
 const onXZ = (p) => ({ x: +p.x.toFixed(2), z: +p.z.toFixed(2) });
 const onWallBetween = (sl, s0, s1) => sl.cut.some((c) => c[0] >= Math.min(s0, s1) - 0.005 && c[0] <= Math.max(s0, s1) + 0.005 && c[3] !== 'kerbSide');
 
-window.__checkONCrease = () => {
+window.__checkONCrease = (S0) => {
   if (!globalThis.__osm.oneLine) return onOut([], 0);
-  const { slices } = window.__onSlices();
+  const { slices } = S0 ?? window.__onSlices();
   const bad = [];
   let n = 0;
   for (const sl of slices) {
@@ -146,9 +178,9 @@ window.__checkONCrease = () => {
   return onOut(bad, n);
 };
 
-window.__checkONLawn = () => {
+window.__checkONLawn = (S0) => {
   if (!globalThis.__osm.oneLine) return onOut([], 0);
-  const { slices, DT } = window.__onSlices();
+  const { slices, DT } = S0 ?? window.__onSlices();
   const bad = [];
   let n = 0;
   for (const sl of slices) {
@@ -172,9 +204,9 @@ window.__checkONLawn = () => {
   return onOut(bad, n);
 };
 
-window.__checkONFaces = () => {
+window.__checkONFaces = (S0) => {
   if (!globalThis.__osm.oneLine) return onOut([], 0);
-  const { slices } = window.__onSlices();
+  const { slices } = S0 ?? window.__onSlices();
   // Each slice's tallest face standing on the island: its top over the island's top beside it, lower side.
   const tall = slices.map((sl) => {
     if (!sl.isle) return { h: 0 };
@@ -199,16 +231,16 @@ window.__checkONFaces = () => {
   return onOut(bad, slices.length);
 };
 
-window.__checkONTilt = () => {
+window.__checkONTilt = (S0) => {
   if (!globalThis.__osm.oneLine) return onOut([], 0, '1 in');
-  const S = window.__onSlices();
+  const S = S0 ?? window.__onSlices();
   const bad = [];
   let n = 0;
   for (const t of S.kerbTris) {
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = S.tris[t];
     const mx = (ax + bx + cx) / 3, mz = (az + bz + cz) / 3;
-    const al = (mx - S.O[0]) * S.ax + (mz - S.O[1]) * S.az, ac = (mx - S.O[0]) * S.cx + (mz - S.O[1]) * S.cz;
-    if (al < 0 || al > 77 || Math.abs(ac) > 2.5) continue;
+    const { al, ac } = S.place(mx, mz);
+    if (!(al >= 0 && al <= S.judgeTo) || Math.abs(ac) > S.half) continue;
     const ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
     const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
     const area = Math.hypot(nx, ny, nz) / 2;
@@ -220,9 +252,9 @@ window.__checkONTilt = () => {
   return onOut(bad, n, 'slope');
 };
 
-window.__checkONLine = () => {
+window.__checkONLine = (S0) => {
   if (!globalThis.__osm.oneLine) return onOut([], 0);
-  const { slices, DT } = window.__onSlices();
+  const { slices, DT } = S0 ?? window.__onSlices();
   const bad = [];
   let n = 0;
   const has = (sl, i0, i1) => {
@@ -260,9 +292,9 @@ window.__checkONLine = () => {
   return onOut(bad, n);
 };
 
-window.__checkONAlong = () => {
+window.__checkONAlong = (S0) => {
   if (!globalThis.__osm.oneLine) return onOut([], 0);
-  const { slices } = window.__onSlices();
+  const { slices } = S0 ?? window.__onSlices();
   const bad = [];
   let n = 0;
   for (let k = 1; k + 1 < slices.length && slices[k].judged; k++) {
@@ -280,9 +312,9 @@ window.__checkONAlong = () => {
   return onOut(bad, n);
 };
 
-window.__checkONHoles = () => {
+window.__checkONHoles = (S0) => {
   if (!globalThis.__osm.oneLine) return onOut([], 0);
-  const { slices } = window.__onSlices();
+  const { slices } = S0 ?? window.__onSlices();
   const bad = [];
   let n = 0;
   for (const sl of slices) {
@@ -293,6 +325,37 @@ window.__checkONHoles = () => {
       n++;
       if (sl.pts[i].kind < 0 && sl.pts[i].yel !== sl.pts[i].yel) bad.push({ ...onXZ(sl.pts[i]), over: 1, what: 'hole between the roads' });
     }
+  }
+  return onOut(bad, n);
+};
+
+// Every one-piece nose on the map, each in its own frame: its rows' middles
+// from 3 m ahead of its point to 2 m past its seam, judged to 1.5 m past
+// the seam (as N1 to 77 m), HALF its widest row's half and 2 m. name: the
+// check's own name (Crease, Lawn, ...). Each nose's bad points carry its id.
+window.__checkONAll = (name) => {
+  const d = globalThis.__osm;
+  if (!d.oneLine || (!d.noses && !window.__onFrames)) return onOut([], 0);
+  window.__onFrames ??= d
+    .noses()
+    .filter((n) => n.built)
+    .map((n) => {
+      const f = d.noseInfo(n.id), M = f.mids;
+      const t = [M[1][0] - M[0][0], M[1][1] - M[0][1]], tl = Math.hypot(...t), e = [M[M.length - 1][0] - M[M.length - 2][0], M[M.length - 1][1] - M[M.length - 2][1]], el = Math.hypot(...e);
+      const line = [[M[0][0] - (t[0] / tl) * 3, M[0][1] - (t[1] / tl) * 3], ...M, [M[M.length - 1][0] + (e[0] / el) * 2, M[M.length - 1][1] + (e[1] / el) * 2]];
+      let len = 0;
+      for (let i = 1; i < line.length - 1; i++) len += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+      return { id: n.id, line, half: Math.max(...f.rows.map((r) => r.w)) / 2 + 2, judgeTo: len + 1.5, hadYellow: f.hadYellow };
+    });
+  const bad = [];
+  let n = 0;
+  for (const F of window.__onFrames) {
+    // (The yellow line only round noses whose roads had one: streets with
+    // no edge lines have none round their islands either.)
+    if (name === 'Line' && F.hadYellow === false) continue;
+    const r = window['__checkON' + name](window.__onSlicesFor(F));
+    n += r.samples;
+    for (const b of r.worst) bad.push({ ...b, nose: F.id });
   }
   return onOut(bad, n);
 };

@@ -14805,6 +14805,13 @@ export async function buildPasirRisCourse(
         // apart, and from the first the old point's yellow ring stood out
         // past the new one's, two lines round the point, 1205.0,-325.1.)
         ic = Math.max(ic, q - 1);
+        // (On the old point's own row where the row before stands by a
+        // crossing's stop line, -64.1,-1456.0; never further back than the
+        // old point: pushed 2.5 m clear, the old point's kerb and yellow ring
+        // were left standing in front of the new one, -52.5,-1456.9.)
+        // (Nor behind it: the old point's kerb would stand in front of the new.)
+        if (ic > q + 1) return ((noseWhy = 'old point ahead of the new one'), null);
+        if (ic === q - 1 && [R[ic].a, R[ic].b, [(R[ic].a[0] + R[ic].b[0]) / 2, (R[ic].a[1] + R[ic].b[1]) / 2]].some((p) => nearZebra(p[0], p[1], 2.5))) ic = q;
       }
       // (A level nose's old point stands where the gap reaches GORE, the
       // far row itself: the new one runs on 8 m over the old island's
@@ -15100,11 +15107,23 @@ export async function buildPasirRisCourse(
       return best;
     });
     // The island's top between the kerbs at fraction f across (0 at the wall).
+    // (On a level nose, a bank from one kerb's top to the other's, as the
+    // old islands lie: the two kerbs stand up to 25 cm apart there, and a
+    // flat top at the lower one's height with a wall up to the higher read
+    // as a step in the grass against the old island's slope at the seam,
+    // 1813.0,2043.3.)
+    const baseY = (q: number, f: number) => (level ? lerp(X[q].TH, X[q].TL, f) : X[q].TL);
+    // (Eased onto the old grass over the last 6 m by its height over the
+    // top at the seam, not by its height: on a slope the old grass's one
+    // height pulled the rows before it 10 cm under their kerbs, 1816.0,2041.2.
+    // Up as well as down in the middle, to the old island's mound, at its
+    // edges no higher than the kerb beside it.)
     const midY = (q: number, f: number) => {
-      const x = X[q];
-      const g = smoothstep(sE - 6, sE, x.s);
       const old = seamLawn[FS.indexOf(f)];
-      return old === old ? lerp(x.TL, Math.min(x.TL, old), g) : x.TL;
+      const y = baseY(q, f);
+      if (old !== old) return y;
+      const off = old - baseY(n - 1, f);
+      return y + smoothstep(sE - 6, sE, X[q].s) * (f > 0 && f < 1 ? Math.min(off, 0.5) : Math.min(off, 0));
     };
     const add = new Map<AccKey, Acc>();
     const A = (k: AccKey) => add.get(k) ?? add.set(k, new Acc()).get(k)!;
@@ -15291,7 +15310,7 @@ export async function buildPasirRisCourse(
     }
     const r0w = N.rows[ic];
     const tile = tileKey((r0w.a[0] + r0w.b[0]) / 2, (r0w.a[1] + r0w.b[1]) / 2);
-    const info = { weldWhy, hadYellow, edgeInfo, A: N.A, B: N.B, lowA, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
+    const info = { mids: X.map((x) => [+((x.PL[0] + x.PH[0]) / 2).toFixed(3), +((x.PL[1] + x.PH[1]) / 2).toFixed(3)]), weldWhy, hadYellow, edgeInfo, A: N.A, B: N.B, lowA, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
     // (All in one tile, or not at all: the cut and the new pieces are made per tile.)
     for (const c of zone) if (tileKey(c.bb[0], c.bb[1]) !== tile || tileKey(c.bb[2], c.bb[3]) !== tile) return ((noseWhy = `crosses tiles at ${c.bb.map((v) => v.toFixed(1))}`), null);
     return { tile, road, zone, add, surf, info, welds: [wL?.S, wH?.S].filter((w): w is XZ => !!w) };
