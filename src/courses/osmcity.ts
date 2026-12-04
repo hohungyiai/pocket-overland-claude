@@ -14458,12 +14458,15 @@ export async function buildPasirRisCourse(
         idx.push(...I);
         continue;
       }
-      // (Pieces within 3 m of a weld kept whole or dropped whole, by their
-      // middles: see the yellow line's weld in buildNose.)
+      // (Pieces within 3 m of a weld kept whole or dropped whole: see the
+      // yellow line's weld in buildNose. Kept only with no corner in the
+      // island: by their middles, one half of a line's square was kept and
+      // the other dropped, and the line's edge ran in a 4 cm notch at the
+      // seam, -1884.8,3552.8.)
       if (whole) {
         const cx = (xs[0] + xs[1] + xs[2]) / 3, cz = (zs[0] + zs[1] + zs[2]) / 3;
         if (whole.some((w) => Math.hypot(cx - w[0], cz - w[1]) < 3.5)) {
-          if (!pieces.some((c) => c.hp.every((h) => h[0] * cx + h[1] * cz + h[2] < 0))) idx.push(...I);
+          if (![0, 1, 2].some((q) => pieces.some((c) => c.hp.every((h) => h[0] * xs[q] + h[1] * zs[q] + h[2] < 1e-4)))) idx.push(...I);
           continue;
         }
       }
@@ -14777,38 +14780,80 @@ export async function buildPasirRisCourse(
       });
     };
     const fL = fill(dL), fH = fill(dH);
+    let seamKerb: number[] = [];
+    // (Each kerb's top from the lip in (the lip is 0.03 more), row by row: eased onto the old island's at the far end.)
+    const kwL = rows0.map(() => 0.35), kwH = rows0.map(() => 0.36);
     // (At the far end, onto the old island's own kerbs: an island drawn on
     // its own at a level gore stands a few centimetres out past the roads'
-    // edges, and the new one met it with a step in both kerbs and a jog in
-    // the yellow line, -1888.5,3553.6. Its kerbs' outer edge read across
-    // the last row, the offsets eased onto it over the last 6 m.)
+    // edges, and runs at its own slant, and the new one met it with a step
+    // in both kerbs and a jog in the yellow line, -1888.5,3553.6. Each old
+    // kerb's outer edge read 0.1 to 1 m on past the far row, where it
+    // stays, as a line; the new kerb's edge eased onto that line over the
+    // last 6 m, so the two run on as one, and its width onto the old one's.)
     {
-      const e = rows0[rows0.length - 1];
+      const e = rows0[rows0.length - 1], e1 = rows0[rows0.length - 2];
+      const tx = e.PL[0] + e.PH[0] - e1.PL[0] - e1.PH[0], tz = e.PL[1] + e.PH[1] - e1.PL[1] - e1.PH[1], tl = Math.hypot(tx, tz);
+      const T: XZ = [tx / tl, tz / tl];
       const outer = (P: XZ, out: XZ, y: number) => {
-        for (let o = 0.4; o >= -0.4; o -= 0.01) if (kerbAt(P[0] + out[0] * o, P[1] + out[1] * o, y)) return o;
+        for (let o = 0.4; o >= -0.4; o -= 0.005) if (kerbAt(P[0] + out[0] * o, P[1] + out[1] * o, y)) return o;
         return NaN;
       };
-      const gL = outer(e.PL, [-e.u[0], -e.u[1]], e.yl), gH = outer(e.PH, e.u, e.yh);
+      const inner = (P: XZ, out: XZ, y: number, o0: number) => {
+        for (let o = o0; o >= o0 - 0.8; o -= 0.005) if (!kerbAt(P[0] + out[0] * o, P[1] + out[1] * o, y)) return o;
+        return NaN;
+      };
+      const side = (P: XZ, out: XZ, y: number) => {
+        const pts: XZ[] = [], ws: number[] = [];
+        for (const dd of [0.1, 0.3, 0.6, 1.0]) {
+          const Q: XZ = [P[0] + T[0] * dd, P[1] + T[1] * dd];
+          const o = outer(Q, out, y);
+          if (o !== o) continue;
+          pts.push([Q[0] + out[0] * o, Q[1] + out[1] * o]);
+          const i = inner(Q, out, y, o);
+          if (i === i) ws.push(o - i);
+        }
+        if (pts.length < 2) return null;
+        ws.sort((p, q) => p - q);
+        return { A: pts[0], B: pts[pts.length - 1], w: ws.length ? ws[Math.floor(ws.length / 2)] : NaN };
+      };
+      /** Where the line A-B crosses the line from P along out: how far out. */
+      const cross = (P: XZ, out: XZ, A: XZ, B: XZ) => {
+        const dx = B[0] - A[0], dz = B[1] - A[1];
+        const den = out[0] * dz - out[1] * dx;
+        if (Math.abs(den) < 1e-6) return NaN;
+        return ((A[0] - P[0]) * dz - (A[1] - P[1]) * dx) / den;
+      };
+      const gL = side(e.PL, [-e.u[0], -e.u[1]], e.yl), gH = side(e.PH, e.u, e.yh);
       const sE0 = e.s;
       rows0.forEach((r, q) => {
         const t = smoothstep(sE0 - 6, sE0, r.s);
-        if (gL === gL) fL[q] = lerp(fL[q], gL - 0.03, t);
-        if (gH === gH) fH[q] = lerp(fH[q], gH - 0.03, t);
+        if (!t) return;
+        if (gL) {
+          const o = cross(r.PL, [-r.u[0], -r.u[1]], gL.A, gL.B);
+          if (o === o && Math.abs(o - 0.03 - fL[q]) < 0.3) fL[q] = lerp(fL[q], o - 0.03, t);
+          if (gL.w > 0.2 && gL.w < 0.5) kwL[q] = lerp(kwL[q], gL.w - 0.03, t);
+        }
+        if (gH) {
+          const o = cross(r.PH, r.u, gH.A, gH.B);
+          if (o === o && Math.abs(o - 0.03 - fH[q]) < 0.3) fH[q] = lerp(fH[q], o - 0.03, t);
+          if (gH.w > 0.2 && gH.w < 0.5) kwH[q] = lerp(kwH[q], gH.w - 0.03, t);
+        }
       });
+      seamKerb = [gL?.w ?? NaN, gH?.w ?? NaN, fL[fL.length - 1], fH[fH.length - 1]].map((v) => +v.toFixed(3));
     }
     const rows = rows0.map((r, q) => {
       const PL = atP(r.PL, r.u, -fL[q]), PH = atP(r.PH, r.u, fH[q]);
       return { ...r, PL, PH, w: r.w + fL[q] + fH[q] };
     });
-    const edgeInfo = { dL: dL.map((v) => (v === null ? null : +v.toFixed(3))), dH: dH.map((v) => (v === null ? null : +v.toFixed(3))) };
+    const edgeInfo = { seamKerb, dL: dL.map((v) => (v === null ? null : +v.toFixed(3))), dH: dH.map((v) => (v === null ? null : +v.toFixed(3))) };
     // (A fallback, not a nose: where the roads are not level at the point, the old pieces stay.)
     const dTip = rows[0].yh - rows[0].yl;
     if (Math.abs(dTip) > 0.03) return ((noseWhy = `not level at the point: ${dTip.toFixed(3)}`), null);
     const n = rows.length, sC = rows[0].s, sE = rows[n - 1].s;
     const at = (p: XZ, u: XZ, o: number): XZ => [p[0] + u[0] * o, p[1] + u[1] * o];
     // The cross-section at each row.
-    const X = rows.map((r) => {
-      const bL = r.w >= 0.72 ? 0.35 : r.w / 2, bH = r.w >= 0.72 ? 0.36 : r.w / 2;
+    const X = rows.map((r, q) => {
+      const two = kwL[q] + kwH[q], bL = r.w >= two ? kwL[q] : r.w / 2, bH = r.w >= two ? kwH[q] : r.w / 2;
       const TL = r.yl + 0.03;
       const TH = Math.max(TL, r.yh + 0.03 - Math.max(0, dTip) * Math.max(0, 1 - (r.s - sC) / 5));
       const FT = Math.max(TH, r.yh + parapetTop(r.yh - r.yl));
@@ -14946,7 +14991,6 @@ export async function buildPasirRisCourse(
     // 0.35 m from the edge and cut across, the two jumped 7 cm sideways at
     // 1359.6,596.1: the road's line runs a few cm off that.)
     const yw = accs.get('yellow');
-    const inZone = (x: number, z: number) => zone.some((c) => c.hp.every((h) => h[0] * x + h[1] * z + h[2] < 0));
     const weldAt = (P: XZ, dir: number) => {
       const S = at(P, e.u, 0.35 * dir);
       if (!yw) return null;
@@ -14955,8 +14999,8 @@ export async function buildPasirRisCourse(
       for (let t = 0; t + 2 < yw.idx.length; t += 3) {
         const I = [yw.idx[t], yw.idx[t + 1], yw.idx[t + 2]];
         if (I.some((i) => Math.hypot(yw.pos[i * 3] - S[0], yw.pos[i * 3 + 2] - S[1]) > 3)) continue;
-        const cx = I.reduce((m, i) => m + yw.pos[i * 3], 0) / 3, cz = I.reduce((m, i) => m + yw.pos[i * 3 + 2], 0) / 3;
-        if (inZone(cx, cz)) continue;
+        // (As noseCut keeps them: no corner in the island.)
+        if (I.some((i) => zone.some((c) => c.hp.every((h) => h[0] * yw.pos[i * 3] + h[1] * yw.pos[i * 3 + 2] + h[2] < 1e-4)))) continue;
         for (const v of I) {
           const dx = yw.pos[v * 3] - S[0], dz = yw.pos[v * 3 + 2] - S[1];
           const w = { v, al: dx * Te[0] + dz * Te[1], ac: (dx * e.u[0] + dz * e.u[1]) * dir };
@@ -15423,6 +15467,7 @@ export async function buildPasirRisCourse(
         const id = [...noseBuiltAt].find(([, nb]) => nb && Math.hypot((nb.info.tip as XZ)[0] - 1307.9, (nb.info.tip as XZ)[1] - 546.7) < 3)?.[0];
         return id !== undefined ? noseBuiltAt.get(id)!.info : { built: null, why: [...noseWhyAt].slice(0, 5) };
       },
+      noseInfo: (id: number) => noseBuiltAt.get(id)?.info ?? { why: noseWhyAt.get(id) },
       noses: () => noseCands.map((N, id) => ({ id, A: N.A, B: N.B, built: !!noseBuiltAt.get(id), tried: noseBuiltAt.has(id), why: noseWhyAt.get(id) ?? '', tip: noseBuiltAt.get(id)?.info.tip })),
       sliceCost,
       tileAccs: (k: string, after?: (what: string, accs: Map<AccKey, Acc>) => void) => {
