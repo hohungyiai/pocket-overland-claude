@@ -14540,7 +14540,10 @@ export async function buildPasirRisCourse(
       // seam, -1884.8,3552.8.)
       if (whole) {
         const cx = (xs[0] + xs[1] + xs[2]) / 3, cz = (zs[0] + zs[1] + zs[2]) / 3;
-        if (whole.some((w) => Math.hypot(cx - w[0], cz - w[1]) < 3.5)) {
+        // (Or with a corner that near: a long piece reaching into the island
+        // from 12 m out, clipped along the island's side, left a sliver of
+        // line running across the lane near 3540.4,3528.4.)
+        if (whole.some((w) => Math.hypot(cx - w[0], cz - w[1]) < 3.5 || [0, 1, 2].some((q) => Math.hypot(xs[q] - w[0], zs[q] - w[1]) < 3.5))) {
           if (![0, 1, 2].some((q) => pieces.some((c) => c.hp.every((h) => h[0] * xs[q] + h[1] * zs[q] + h[2] < 1e-4)))) idx.push(...I);
           continue;
         }
@@ -15188,6 +15191,7 @@ export async function buildPasirRisCourse(
     // 0.35 m from the edge and cut across, the two jumped 7 cm sideways at
     // 1359.6,596.1: the road's line runs a few cm off that.)
     const yw = accs.get('yellow');
+    const weldWhy: string[] = [];
     const weldAt = (P: XZ, dir: number) => {
       const S = at(P, e.u, 0.35 * dir);
       if (!yw) return null;
@@ -15195,21 +15199,32 @@ export async function buildPasirRisCourse(
       const vs: { v: number; al: number; ac: number }[] = [];
       for (let t = 0; t + 2 < yw.idx.length; t += 3) {
         const I = [yw.idx[t], yw.idx[t + 1], yw.idx[t + 2]];
-        if (I.some((i) => Math.hypot(yw.pos[i * 3] - S[0], yw.pos[i * 3 + 2] - S[1]) > 3)) continue;
+        // (Out to 15 m, from pieces with any corner that near: the old line's
+        // pieces run up to 12 m long on a straight, and one with a corner in
+        // the island goes whole, so the line's cut end stood 1.6 to 12 m past
+        // the seam and the new one stopped short of it, a gap at
+        // -1149.6,2753.4. The new line runs straight on to it, as the old
+        // piece it stands for did.)
+        if (I.every((i) => Math.hypot(yw.pos[i * 3] - S[0], yw.pos[i * 3 + 2] - S[1]) > 15)) continue;
         // (As noseCut keeps them: no corner in the island.)
         if (I.some((i) => zone.some((c) => c.hp.every((h) => h[0] * yw.pos[i * 3] + h[1] * yw.pos[i * 3 + 2] + h[2] < 1e-4)))) continue;
         for (const v of I) {
           const dx = yw.pos[v * 3] - S[0], dz = yw.pos[v * 3 + 2] - S[1];
+          if (Math.hypot(dx, dz) > 15) continue;
           const w = { v, al: dx * Te[0] + dz * Te[1], ac: (dx * e.u[0] + dz * e.u[1]) * dir };
-          if (Math.abs(w.ac) > 0.3) continue;
+          // (Up to 0.6 m to the side: where the old line stood further out
+          // than the new one's 0.35 m, 0.44 m at -3066.1,-1964.0, none was
+          // found and the line broke. And on ahead of the seam, not behind.)
+          if (Math.abs(w.ac) > 0.6 || w.al < -1) continue;
           vs.push(w);
           if (!best || w.al < best.al) best = w;
         }
       }
-      if (!best) return null;
+      if (!best) return (weldWhy.push(`none ${vs.length} at ${S.map((v) => v.toFixed(1))} tris ${yw.idx.length / 3}`), null);
       const b0 = best;
       const mate = vs.filter((w) => w.v !== b0.v && Math.abs(w.al - b0.al) < 0.08 && Math.abs(w.ac - b0.ac) > 0.1 && Math.abs(w.ac - b0.ac) < 0.2).sort((p, q) => p.al - q.al)[0];
-      if (!mate || b0.al > 1.5) return null;
+      if (!mate || b0.al > 14) return (weldWhy.push(`${mate ? 'far' : 'no mate'} al ${b0.al.toFixed(2)} ac ${b0.ac.toFixed(2)} ${vs.map((w) => w.al.toFixed(2) + '/' + w.ac.toFixed(2)).slice(0, 12).join(' ')}`), null);
+      weldWhy.push(`ok ${b0.al.toFixed(2)} ${b0.ac.toFixed(2)}`);
       const V = (i: number) => [yw.pos[i * 3], yw.pos[i * 3 + 1], yw.pos[i * 3 + 2]];
       const A3 = V(b0.v), B3 = V(mate.v);
       return { S, al: (b0.al + mate.al) / 2, A3, B3, mid: [(A3[0] + B3[0]) / 2, (A3[1] + B3[1]) / 2, (A3[2] + B3[2]) / 2] as [number, number, number] };
@@ -15276,7 +15291,7 @@ export async function buildPasirRisCourse(
     }
     const r0w = N.rows[ic];
     const tile = tileKey((r0w.a[0] + r0w.b[0]) / 2, (r0w.a[1] + r0w.b[1]) / 2);
-    const info = { edgeInfo, A: N.A, B: N.B, lowA, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
+    const info = { weldWhy, hadYellow, edgeInfo, A: N.A, B: N.B, lowA, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
     // (All in one tile, or not at all: the cut and the new pieces are made per tile.)
     for (const c of zone) if (tileKey(c.bb[0], c.bb[1]) !== tile || tileKey(c.bb[2], c.bb[3]) !== tile) return ((noseWhy = `crosses tiles at ${c.bb.map((v) => v.toFixed(1))}`), null);
     return { tile, road, zone, add, surf, info, welds: [wL?.S, wH?.S].filter((w): w is XZ => !!w) };
