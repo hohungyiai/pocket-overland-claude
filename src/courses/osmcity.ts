@@ -15115,13 +15115,14 @@ export async function buildPasirRisCourse(
         }
     }
     // The old verge's grass across the far row, just past it (f 0 at the wall, 1 at the lower kerb).
-    const FS = [0, 1 / 3, 2 / 3, 1];
+    // (Six across: with three, the old grass's mound between the samples
+    // stood up to 1.5 cm off the new straight runs at the seam, -410.4,-97.1.)
+    const FS = [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1];
     const lw = accs.get('lawn');
     const e = X[n - 1], e1 = X[n - 2];
     const tx = e.PL[0] + e.PH[0] - e1.PL[0] - e1.PH[0], tz = e.PL[1] + e.PH[1] - e1.PL[1] - e1.PH[1], tl = Math.hypot(tx, tz);
     const Te: XZ = [tx / tl, tz / tl];
-    const seamLawn = FS.map((f) => {
-      const p = at(at(e.QH, e.u, -(e.m - 0.02) * f - 0.01 * (1 - f)), Te, 0.05);
+    const lawnAt = (p: XZ) => {
       let best = NaN;
       if (lw)
         for (let t = 0; t + 2 < lw.idx.length; t += 3) {
@@ -15136,7 +15137,9 @@ export async function buildPasirRisCourse(
           if (!(y <= best)) best = y;
         }
       return best;
-    });
+    };
+    const seamAt = (f: number, o: number) => lawnAt(at(at(e.QH, e.u, -(e.m - 0.02) * f - 0.01 * (1 - f)), Te, o));
+    const seamLawn = FS.map((f) => seamAt(f, 0.05));
     // The island's top between the kerbs at fraction f across (0 at the wall).
     // (On a level nose, a bank from one kerb's top to the other's, as the
     // old islands lie: the two kerbs stand up to 25 cm apart there, and a
@@ -15149,12 +15152,35 @@ export async function buildPasirRisCourse(
     // height pulled the rows before it 10 cm under their kerbs, 1816.0,2041.2.
     // Up as well as down in the middle, to the old island's mound, at its
     // edges no higher than the kerb beside it.)
+    // (Where the old grass at an edge stands well over the kerb top the new
+    // edge holds to, the old island rose from its kerb with a face, and the
+    // new grass met it with a step of 8 cm, -2677.4,-2347.5 (17 cm over):
+    // the old pieces stay. Up to 10 cm the new island still meets it better
+    // than the old one, as near 1855.3,1874.9 (7.5 cm).)
+    for (const i of [0, FS.length - 1]) {
+      const over = seamLawn[i] - baseY(n - 1, FS[i]);
+      if (over > 0.1) return ((noseWhy = `old grass ${over.toFixed(3)} over its kerb at the seam`), null);
+    }
     const midY = (q: number, f: number) => {
       const old = seamLawn[FS.indexOf(f)];
       const y = baseY(q, f);
       if (old !== old) return y;
       const off = old - baseY(n - 1, f);
       return y + smoothstep(sE - 6, sE, X[q].s) * (f > 0 && f < 1 ? Math.min(off, 0.5) : Math.min(off, 0));
+    };
+    // (And its slope at the seam onto the old one's, over the last 3 m in
+    // short strips: an old island's grass falling 35% past the seam met the
+    // new grass's level run with a crease of 4 cm, -3496.2,3277.2. With u
+    // back from the seam, -u(1-u/L)^2 is 0 at both ends, level at L and
+    // rising 1 per metre at the seam; over less than 2 m the bend itself
+    // read as a crease. At its edges only ever down, under the kerbs.)
+    const BEND = Math.min(3, sE - sC - 2);
+    const seamSlope = FS.map((f, i) => Math.max(-0.5, Math.min(0.5, (seamAt(f, 0.35) - seamLawn[i]) / 0.3)));
+    const bendAt = (s: number, f: number) => {
+      const i = FS.indexOf(f), g0 = seamSlope[i], u = sE - s;
+      if (!(g0 === g0) || seamLawn[i] !== seamLawn[i] || u >= BEND || BEND <= 0) return 0;
+      const b = (g0 - (midY(n - 1, f) - midY(n - 2, f)) / (X[n - 1].s - X[n - 2].s)) * -u * (1 - u / BEND) ** 2;
+      return f > 0 && f < 1 ? b : Math.min(b, 0);
     };
     const add = new Map<AccKey, Acc>();
     const A = (k: AccKey) => add.get(k) ?? add.set(k, new Acc()).get(k)!;
@@ -15217,13 +15243,19 @@ export async function buildPasirRisCourse(
       face('kerbSide', a.OH, b.OH, a.yh - 0.05, a.TH, b.yh - 0.05, b.TH);
       // The top between them: grass where 0.5 m across, kerb-top paving where narrower.
       const lawn = Math.min(a.m, b.m) >= 0.5;
-      for (let f = 0; f + 1 < FS.length; f++) {
-        const pa = (x: typeof a, g: number): XZ => [lerp(x.QH[0], x.QL[0], g), lerp(x.QH[1], x.QL[1], g)];
-        const P0 = pa(a, FS[f]), P1 = pa(b, FS[f]), P2 = pa(b, FS[f + 1]), P3 = pa(a, FS[f + 1]);
-        quad(lawn ? 'lawn' : 'kerb', [[P0[0], midY(q, FS[f]), P0[1]], [P1[0], midY(q + 1, FS[f]), P1[1]], [P2[0], midY(q + 1, FS[f + 1]), P2[1]], [P3[0], midY(q, FS[f + 1]), P3[1]]], true, true);
+      // (Spans within the bend in eight strips.)
+      const K = sE - a.s < BEND ? 8 : 1;
+      const pt = (t: number, g: number): XZ => [lerp(lerp(a.QH[0], a.QL[0], g), lerp(b.QH[0], b.QL[0], g), t), lerp(lerp(a.QH[1], a.QL[1], g), lerp(b.QH[1], b.QL[1], g), t)];
+      const yt = (t: number, g: number) => lerp(midY(q, g), midY(q + 1, g), t) + bendAt(lerp(a.s, b.s, t), g);
+      for (let k = 0; k < K; k++) {
+        const t0 = k / K, t1 = (k + 1) / K;
+        for (let f = 0; f + 1 < FS.length; f++) {
+          const P0 = pt(t0, FS[f]), P1 = pt(t1, FS[f]), P2 = pt(t1, FS[f + 1]), P3 = pt(t0, FS[f + 1]);
+          quad(lawn ? 'lawn' : 'kerb', [[P0[0], yt(t0, FS[f]), P0[1]], [P1[0], yt(t1, FS[f]), P1[1]], [P2[0], yt(t1, FS[f + 1]), P2[1]], [P3[0], yt(t0, FS[f + 1]), P3[1]]], true, true);
+        }
+        // (The lower kerb's inner face, where the grass lies under it.)
+        face('kerbSide', pt(t0, 1), pt(t1, 1), yt(t0, 1) - 0.01, lerp(a.TL, b.TL, t0), yt(t1, 1) - 0.01, lerp(a.TL, b.TL, t1));
       }
-      // (The lower kerb's inner face, where the grass lies under it.)
-      face('kerbSide', a.QL, b.QL, midY(q, 1) - 0.01, a.TL, midY(q + 1, 1) - 0.01, b.TL);
       // The higher road's wall, from the island's top to its kerb, and its parapet.
       // (Down to the ground under the island, as the road's own wall beyond
       // goes, rule S3: stopped at the island's top, it stood on the island
