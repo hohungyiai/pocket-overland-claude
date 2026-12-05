@@ -15080,6 +15080,34 @@ export async function buildPasirRisCourse(
       const PL = atP(r.PL, r.u, -fL[q]), PH = atP(r.PH, r.u, fH[q]);
       return { ...r, PL, PH, w: r.w + fL[q] + fH[q] };
     });
+    // (Each kerb's lip over its road: 3 cm, or out to where the road's
+    // paving begins between two rows, up to 10 cm. The rows read the
+    // paving's edge at each row only, eased over five; between two, a
+    // slip road's edge bowed 4.5 cm out past the rows' line, and a slit
+    // 1.5 cm wide showed the ground between the kerb and the road at
+    // -2959.5,-857.3.)
+    const lipOf = (H: boolean) => {
+      const lip = rows.map(() => 0.03);
+      for (let q = 0; q + 1 < rows.length; q++) {
+        const a = rows[q], b = rows[q + 1];
+        for (let t = 0.1; t < 0.95; t += 0.1) {
+          const A = H ? a.PH : a.PL, B = H ? b.PH : b.PL;
+          const P: XZ = [lerp(A[0], B[0], t), lerp(A[1], B[1], t)];
+          const u0: XZ = [lerp(a.u[0], b.u[0], t), lerp(a.u[1], b.u[1], t)], ul = Math.hypot(u0[0], u0[1]) || 1;
+          const out: XZ = H ? [u0[0] / ul, u0[1] / ul] : [-u0[0] / ul, -u0[1] / ul];
+          const y = lerp(H ? a.yh : a.yl, H ? b.yh : b.yl, t);
+          if (onRoad(atP(P, out, 0.025), y)) continue;
+          for (let o = 0.03; o <= 0.1; o += 0.005)
+            if (onRoad(atP(P, out, o), y)) {
+              lip[q] = Math.max(lip[q], o + 0.005);
+              lip[q + 1] = Math.max(lip[q + 1], o + 0.005);
+              break;
+            }
+        }
+      }
+      return lip;
+    };
+    const lipL = lipOf(false), lipH = lipOf(true);
     const edgeInfo = { seamKerb, dL: dL.map((v) => (v === null ? null : +v.toFixed(3))), dH: dH.map((v) => (v === null ? null : +v.toFixed(3))) };
     // (Where the roads stand apart in height at the point, the point's top
     // is level with the higher road's kerb, and the lower kerb eases down to
@@ -15093,6 +15121,21 @@ export async function buildPasirRisCourse(
     const n = rows.length, sC = rows[0].s, sE = rows[n - 1].s;
     const at = (p: XZ, u: XZ, o: number): XZ => [p[0] + u[0] * o, p[1] + u[1] * o];
     // The cross-section at each row.
+    // (Each kerb's foot: the road as drawn just past its lip, or the
+    // road's plan where that lies higher. The rows' heights are the plans,
+    // and on a hill the drawn strip beside them stood up to 1.8 cm higher,
+    // the kerb only 1.0 to 1.2 cm over it, at -212.5,2710.0, 879.6,2056.4
+    // and 845.3,1717.2.)
+    const drawnAt = (P: XZ, out: XZ, lip: number, y: number) => {
+      const ys = roadYs(...atP(P, out, lip + 0.06)).filter((v) => Math.abs(v - y) < 0.1);
+      return ys.length ? Math.max(y, ...ys) : y;
+    };
+    const baseL = rows.map((r, q) => drawnAt(r.PL, [-r.u[0], -r.u[1]], lipL[q], r.yl));
+    const baseH = rows.map((r, q) => drawnAt(r.PH, r.u, lipH[q], r.yh));
+    // (The old kerbs' tops were read over the far row's plan: over its
+    // foot, so the kerb meets them at their own height.)
+    const kTopLf = kTopL + rows[rows.length - 1].yl - baseL[rows.length - 1];
+    const kTopHf = kTopH + rows[rows.length - 1].yh - baseH[rows.length - 1];
     const X = rows.map((r, q) => {
       const two = kwL[q] + kwH[q], bL = r.w >= two ? kwL[q] : r.w / 2, bH = r.w >= two ? kwH[q] : r.w / 2;
       const ease = Math.max(0, 1 - (r.s - sC) / 5);
@@ -15100,21 +15143,30 @@ export async function buildPasirRisCourse(
       // m: those stand 1 to 5 cm off 3 cm over their roads, and the two
       // kerbs met with a step, -1879.1,3553.4 and -901.1,2113.7.)
       const gS = smoothstep(sE - 6, sE, r.s);
-      const kL = kTopL === kTopL ? gS * Math.max(-0.06, Math.min(0.06, kTopL - 0.03)) : 0;
-      const kH = kTopH === kTopH ? gS * Math.max(-0.06, Math.min(0.06, kTopH - 0.03)) : 0;
-      const TL = r.yl + 0.03 + kL + (tilt ? Math.max(0, dTip) * ease : 0);
+      const kL = kTopLf === kTopLf ? gS * Math.max(-0.06, Math.min(0.06, kTopLf - 0.03)) : 0;
+      const kH = kTopHf === kTopHf ? gS * Math.max(-0.06, Math.min(0.06, kTopHf - 0.03)) : 0;
+      // (At the point both kerbs stand 3 cm over the higher road, the
+      // lower one easing down to 3 cm over its own over 5 m. Met at the
+      // lower road's kerb height, the point stood only 0.8 to 1.9 cm over
+      // the higher road where the two lie 1 to 3 cm apart, at 25 points:
+      // 839.3,1711.3, 191.7,-326.3, -2956.6,-856.9.)
+      const TL = baseL[q] + 0.03 + kL + Math.max(0, dTip) * ease;
       // (On a level nose each kerb on its own road, the grass a bank
       // between: where the roads cross over in height along it, the higher
       // kerb held up to the lower's height stood 10 cm over its road,
       // -1879.1,3553.4. Both still meet at the point, the one eased onto the
       // other over 5 m: a 2.5 cm step round it at 191.9,-326.)
+      const yh = baseH[q];
       const TH = level
-        ? r.yh + 0.03 + kH - (tilt && dTip > 0 ? 0 : dTip * ease)
+        ? yh + 0.03 + kH + Math.max(0, -dTip) * ease
         : tilt
-          ? Math.max(TL, r.yh + 0.03 + kH + Math.max(0, -dTip) * ease)
-          : Math.max(TL, r.yh + 0.03 + kH - Math.max(0, dTip) * ease);
-      const FT = Math.max(TH, r.yh + parapetTop(r.yh - r.yl));
-      return { ...r, bL, bH, TL, TH, FT, OL: at(r.PL, r.u, -0.03), QL: at(r.PL, r.u, bL), QH: at(r.PH, r.u, -bH), OH: at(r.PH, r.u, 0.03), m: r.w - bL - bH };
+          ? Math.max(TL, yh + 0.03 + kH + Math.max(0, -dTip) * ease)
+          : Math.max(TL, yh + 0.03 + kH - Math.max(0, dTip) * ease);
+      // (At the point the two kerbs are one, round it: one height.)
+      const THp = q === 0 ? Math.max(TL, TH) : TH;
+      const TLp = q === 0 ? THp : TL;
+      const FT = Math.max(THp, r.yh + parapetTop(r.yh - r.yl));
+      return { ...r, bL, bH, TL: TLp, TH: THp, FT, OL: at(r.PL, r.u, -lipL[q]), QL: at(r.PL, r.u, bL), QH: at(r.PH, r.u, -bH), OH: at(r.PH, r.u, lipH[q]), m: r.w - bL - bH };
     });
     // The point: a half disc on the first row, its centre half way across.
     const c0 = X[0], r0 = c0.w / 2;
