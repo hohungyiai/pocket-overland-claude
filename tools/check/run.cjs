@@ -7,7 +7,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const PORT = +(process.env.PORT || 4179);
-const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'] };
+const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js', 'finish.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'] };
 const CHECKS = [
   // [name, file, function, limit on the worst sample (m), known spots]
   // A check with known spots passes while it finds no more than that many:
@@ -151,8 +151,11 @@ const CHECKS = [
   // (02:21 UTC, 4 Dec: "Hold today's counts, fix down"), to go down only.)
   ['No two different surfaces lie in the same place (no flicker)', 'overlap.js', '__checkOverlap', 0, { whole: 1470, pasirris: 400, trial: 141 }],
   // (The whole map's held at 31, the user's call on 24 Nov (00:27 UTC):
-  // ten more with the one-sheet lawn, 0.1 to 2.4 cm low; may only go down.)
-  ['An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top', 'outline.js', '__checkIslandTops', 0, { whole: 31, trial: 6 }],
+  // ten more with the one-sheet lawn, 0.1 to 2.4 cm low; may only go down.
+  // 32 on the user's tap, 5 Dec 15:23 UTC: the one-piece noses' kerbs ease
+  // onto old kerbs that stand 1.8 cm over their road, 0.2 to 0.5 cm under
+  // the mark, e.g. 1857.9,1867.2.)
+  ['An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top', 'outline.js', '__checkIslandTops', 0, { whole: 32, trial: 6 }],
   // (The reviewer's and feedback thread's rule, 20 Nov. The user held today's
   // dips and holes, and the top-edge count's six small lips in those holes,
   // at a count that may only go down (21 Nov), for a follow-up to fix. Its

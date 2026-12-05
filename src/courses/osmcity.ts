@@ -15328,6 +15328,7 @@ export async function buildPasirRisCourse(
       const yr = (k: number) => lerp(c0.yl, c0.yh, (1 - Math.cos((Math.PI * k) / ARC)) / 2) - 0.05;
       face('kerbSide', p, r, yr(q), c0.TL, yr(q + 1), c0.TL);
     }
+    const isLawn: boolean[] = [];
     for (let q = 0; q + 1 < n; q++) {
       const a = X[q], b = X[q + 1];
       // The kerbs along each road, and their faces down to the road.
@@ -15335,17 +15336,45 @@ export async function buildPasirRisCourse(
       quad('kerb', [[a.QH[0], a.TH, a.QH[1]], [b.QH[0], b.TH, b.QH[1]], [b.OH[0], b.TH, b.OH[1]], [a.OH[0], a.TH, a.OH[1]]], true, true);
       face('kerbSide', a.OL, b.OL, a.yl - 0.05, a.TL, b.yl - 0.05, b.TL);
       face('kerbSide', a.OH, b.OH, a.yh - 0.05, a.TH, b.yh - 0.05, b.TH);
-      // The top between them: grass where 0.5 m across, kerb-top paving where narrower.
-      const lawn = Math.min(a.m, b.m) >= 0.5;
+      // The top between them: grass where the island is 1.5 m across kerb
+      // to kerb, kerb-top paving where narrower. (A strip of grass between
+      // kerbs with the roads under 1.4 m apart is a sliver, the sliver
+      // check's rule; at 0.5 m across, grass ran on to 1.32 m wide behind
+      // nose 150's point, -417.8,-102.3, the user's call on 5 Dec: paved.)
+      const lawn = Math.min(a.m, b.m) >= 0.5 && Math.min(a.w, b.w) >= 1.5;
       // (Spans within the bend in eight strips.)
       const K = sE - a.s < BEND ? 8 : 1;
       const pt = (t: number, g: number): XZ => [lerp(lerp(a.QH[0], a.QL[0], g), lerp(b.QH[0], b.QL[0], g), t), lerp(lerp(a.QH[1], a.QL[1], g), lerp(b.QH[1], b.QL[1], g), t)];
       const yt = (t: number, g: number) => lerp(midY(q, g), midY(q + 1, g), t) + bendAt(lerp(a.s, b.s, t), g);
+      // (Where the grass begins it ends round, its edge following the
+      // kerbs' curve, not cut square across: the reviewer's ask on 5 Dec.
+      // ts(g): how far along this span, at g across, the paving gives way.)
+      const first = lawn && (q === 0 || !isLawn[q - 1]);
+      const spanL = Math.max(0.05, b.s - a.s);
+      const R = Math.min(b.m / 2, spanL * 0.9);
+      const ts = (g: number) => {
+        if (!first) return lawn ? 0 : 1;
+        const x = Math.min(R, Math.abs(g - 0.5) * b.m);
+        return Math.min(0.95, (R - Math.sqrt(R * R - x * x)) / spanL);
+      };
+      isLawn[q] = lawn;
       for (let k = 0; k < K; k++) {
         const t0 = k / K, t1 = (k + 1) / K;
         for (let f = 0; f + 1 < FS.length; f++) {
-          const P0 = pt(t0, FS[f]), P1 = pt(t1, FS[f]), P2 = pt(t1, FS[f + 1]), P3 = pt(t0, FS[f + 1]);
-          quad(lawn ? 'lawn' : 'kerb', [[P0[0], yt(t0, FS[f]), P0[1]], [P1[0], yt(t1, FS[f]), P1[1]], [P2[0], yt(t1, FS[f + 1]), P2[1]], [P3[0], yt(t0, FS[f + 1]), P3[1]]], true, true);
+          const g0 = FS[f], g1 = FS[f + 1];
+          const s0 = Math.min(t1, Math.max(t0, ts(g0))), s1 = Math.min(t1, Math.max(t0, ts(g1)));
+          const piece = (k2: AccKey, a0: number, a1: number, b0: number, b1: number) => {
+            if (a1 - a0 < 1e-6 && b1 - b0 < 1e-6) return;
+            // (A side with no length is one corner: a triangle.)
+            const C4: [number, number][] = [[a0, g0], [a1, g0], [b1, g1], [b0, g1]];
+            const P = C4.filter((_, i) => !(i === 1 && a1 - a0 < 1e-6) && !(i === 3 && b1 - b0 < 1e-6)).map(([t, g]) => {
+              const Q = pt(t, g);
+              return [Q[0], yt(t, g), Q[1]];
+            });
+            quad(k2, P, true, true);
+          };
+          piece('kerb', t0, s0, t0, s1);
+          piece('lawn', s0, t1, s1, t1);
         }
         // (The lower kerb's inner face, where the grass lies under it.)
         face('kerbSide', pt(t0, 1), pt(t1, 1), yt(t0, 1) - 0.01, lerp(a.TL, b.TL, t0), yt(t1, 1) - 0.01, lerp(a.TL, b.TL, t1));
@@ -15876,6 +15905,13 @@ export async function buildPasirRisCourse(
         gores.flatMap((G, g) => (G.rows.some((w) => Math.hypot(w.a[0] - x, w.a[1] - z) < r) ? [{ g, A: G.A, B: G.B, n: G.rows.length, deck: G.deck, brk: G.brk, w0: +Math.hypot(G.rows[0].a[0] - G.rows[0].b[0], G.rows[0].a[1] - G.rows[0].b[1]).toFixed(2), w1: +Math.hypot(G.rows[G.rows.length - 1].a[0] - G.rows[G.rows.length - 1].b[0], G.rows[G.rows.length - 1].a[1] - G.rows[G.rows.length - 1].b[1]).toFixed(2), a0: G.rows[0].a.map((v) => +v.toFixed(1)), a1: G.rows[G.rows.length - 1].a.map((v) => +v.toFixed(1)), dy: +Math.max(...G.rows.map((w) => Math.abs(w.ya - w.yb))).toFixed(2) }] : [])),
       noseRows: (id: number) => noseCands[id]?.rows.map((r) => ({ s: r.s, sep: +r.sep.toFixed(2), w: +Math.hypot(r.a[0] - r.b[0], r.a[1] - r.b[1]).toFixed(2), a: r.a.map((v) => +v.toFixed(1)), dy: +(r.yb - r.ya).toFixed(2) })),
       noseInfo: (id: number) => noseBuiltAt.get(id)?.info ?? { why: noseWhyAt.get(id) },
+      // (Which built one-piece nose's own outline (x, z) lies in, or -1: the
+      // sliver and split-gap checks leave out that nose's own paved tip,
+      // the user's call on 5 Dec, 15:23 UTC. Tiles must be built first.)
+      noseAt: (x: number, z: number) => {
+        for (const [id, nb] of noseBuiltAt) if (nb && nb.road.some((c) => x >= c.bb[0] && x <= c.bb[2] && z >= c.bb[1] && z <= c.bb[3] && c.hp.every((h) => h[0] * x + h[1] * z + h[2] < 0))) return id;
+        return -1;
+      },
       noses: () => noseCands.map((N, id) => ({ id, A: N.A, B: N.B, built: !!noseBuiltAt.get(id), tried: noseBuiltAt.has(id), why: noseWhyAt.get(id) ?? '', tip: noseBuiltAt.get(id)?.info.tip })),
       sliceCost,
       tileAccs: (k: string, after?: (what: string, accs: Map<AccKey, Acc>) => void) => {
