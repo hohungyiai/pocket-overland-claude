@@ -15341,7 +15341,14 @@ export async function buildPasirRisCourse(
       // kerbs with the roads under 1.4 m apart is a sliver, the sliver
       // check's rule; at 0.5 m across, grass ran on to 1.32 m wide behind
       // nose 150's point, -417.8,-102.3, the user's call on 5 Dec: paved.)
-      const lawn = Math.min(a.m, b.m) >= 0.5 && Math.min(a.w, b.w) >= 1.5;
+      // (But where its two kerbs stand at different heights the top between
+      // them is a bank: paved, it tilted up to 1 in 4 across, a kerb top
+      // no one could stand on, nose 149 at 1359.9,594.6. Grass there, as
+      // before: kerb-top paving only where it lies within 1 in 20 across.
+      // Along a hill it falls with the road, as every kerb does; grass
+      // there brought back 5 slivers, nose 404 at 868.7,1733.4.)
+      const across = (r: number) => Math.abs(midY(r, 0) - midY(r, 1)) / Math.max(0.05, X[r].m);
+      const lawn = Math.min(a.m, b.m) >= 0.5 && (Math.min(a.w, b.w) >= 1.5 || Math.max(across(q), across(q + 1)) > 0.05);
       // (Spans within the bend in eight strips.)
       const K = sE - a.s < BEND ? 8 : 1;
       const pt = (t: number, g: number): XZ => [lerp(lerp(a.QH[0], a.QL[0], g), lerp(b.QH[0], b.QL[0], g), t), lerp(lerp(a.QH[1], a.QL[1], g), lerp(b.QH[1], b.QL[1], g), t)];
