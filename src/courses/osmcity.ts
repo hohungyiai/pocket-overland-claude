@@ -15300,6 +15300,18 @@ export async function buildPasirRisCourse(
       const b = (g0 - (midY(n - 1, f) - midY(n - 2, f)) / (X[n - 1].s - X[n - 2].s)) * -u * (1 - u / BEND) ** 2;
       return f > 0 && f < 1 ? b : Math.min(b, 0);
     };
+    // (Where the old grass falls away steeply past the seam, matching its
+    // slope raised a mound in the new grass: 8 to 13 cm over the kerbs
+    // beside it, then 20 cm under them at the seam, nose 348 at
+    // -3496.4,3276.9, the old island's grass there falling 35% from its
+    // paved break. A bend's rise is at most 4/27 of BEND times the slope it
+    // makes up; over 3 cm, the old pieces stay.)
+    for (let i = 1; i + 1 < FS.length; i++) {
+      const g0 = seamSlope[i];
+      if (!(g0 === g0) || seamLawn[i] !== seamLawn[i] || BEND <= 0) continue;
+      const rise = -(g0 - (midY(n - 1, FS[i]) - midY(n - 2, FS[i])) / (X[n - 1].s - X[n - 2].s)) * (4 / 27) * BEND;
+      if (rise > 0.03) return ((noseWhy = `old grass falls ${(-g0 * 100).toFixed(0)}% past the seam: a ${(rise * 100).toFixed(0)} cm mound`), null);
+    }
     const add = new Map<AccKey, Acc>();
     const A = (k: AccKey) => add.get(k) ?? add.set(k, new Acc()).get(k)!;
     const surf = new Acc();
