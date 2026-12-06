@@ -11493,8 +11493,13 @@ export async function buildPasirRisCourse(
         // where the ground falls less than WALL_FROM past it, as its own
         // wall asks, 0.6 and 1.6 m out: 12 places more, 1798.0,2016.6.)
         if (walled && !hasProfile[i]) return;
-        if (walled && y - Math.min(heightAt(x + nx * 0.6, z + nz * 0.6), heightAt(x + nx * 1.6, z + nz * 1.6)) < WALL_FROM + 0.05) return;
+        // (The cheap tests first, the heights last: asked of every 0.5 m of
+        // every open kerb side, with the heights first this one search
+        // cost 9 minutes of the whole map's 15 of tile building, hitches up
+        // to 0.76 s, at 1661,2481 the worst.)
         const P = EP[i], a = P[seg], b = P[seg + 1];
+        // (Drawn in this tile, what was drawn answers: see gapsOf.)
+        if (tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) === k) return;
         const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1;
         const u = ((x - a[0]) * dx + (z - a[1]) * dz) / L2;
         if ((u < -0.01 && seg === 0) || (u > 1.01 && seg === P.length - 2)) return;
@@ -11504,8 +11509,7 @@ export async function buildPasirRisCourse(
         const at = ECUM[i][seg] + uc * (ECUM[i][seg + 1] - ECUM[i][seg]);
         if (at < (JX.trimA[i] || 0) - 0.05 || at > ELEN[i] - (JX.trimB[i] || 0) + 0.05) return;
         if (Math.abs((hasProfile[i] ? deckAtHit(i, seg, uc) : heightAt(x, z)) + ROAD_LIFT - y) > 0.5) return;
-        // (Drawn in this tile, what was drawn answers: see gapsOf.)
-        if (tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) === k) return;
+        if (walled && y - Math.min(heightAt(x + nx * 0.6, z + nz * 0.6), heightAt(x + nx * 1.6, z + nz * 1.6)) < WALL_FROM + 0.05) return;
         const clear = (px: number, pz: number) => wallClear(i, px, pz, y);
         let ok = clear(cx, cz);
         for (let q = 0; q < 8 && ok; q++) ok = clear(cx + Math.cos((q * Math.PI) / 4) * R, cz + Math.sin((q * Math.PI) / 4) * R);
