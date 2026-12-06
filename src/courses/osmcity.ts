@@ -11846,6 +11846,11 @@ export async function buildPasirRisCourse(
       for (const [ga, gb] of tall) {
         const m = Math.max(1, Math.ceil(((gb - ga) * L) / 0.5));
         for (let q = 0; q < m; q++) {
+          // (Before each piece, not each edge: each asks wants, owned among it.)
+          if (pause()) {
+            yield;
+            slice = performance.now();
+          }
           const pa = ga + ((gb - ga) * q) / m, pb = ga + ((gb - ga) * (q + 1)) / m;
           const dm = wants((pa + pb) / 2);
           if (!(dm === dm)) continue;
@@ -11926,6 +11931,13 @@ export async function buildPasirRisCourse(
       for (const [ga, gb] of gapsOf(x0, z0, x1, z1, y0, y1, -0.03, -0.12, 0.045)) {
         const m = Math.max(1, Math.ceil(((gb - ga) * L) / 0.5));
         for (let q = 0; q < m; q++) {
+          // (Before each piece, not each gap: a long kerb's pieces, each
+          // asked of the next tile's roads (owned), held a frame up 96 ms at
+          // tile -1,14, one gap's worth at a time.)
+          if (pause()) {
+            yield;
+            slice = performance.now();
+          }
           const [ax, az, ya] = P(ga + ((gb - ga) * q) / m), [bx, bz, yb] = P(ga + ((gb - ga) * (q + 1)) / m);
           let fa = groundY(ax + nx * 0.05, az + nz * 0.05) - 0.05, fb = groundY(bx + nx * 0.05, bz + nz * 0.05) - 0.05;
           if (ya - fa < 0.1 && yb - fb < 0.1) continue;
