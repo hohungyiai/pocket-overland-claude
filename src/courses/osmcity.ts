@@ -15381,8 +15381,13 @@ export async function buildPasirRisCourse(
       // kerbs' curve, not cut square across: the reviewer's ask on 5 Dec.
       // ts(g): how far along this span, at g across, the paving gives way.)
       const first = lawn && (q === 0 || !isLawn[q - 1]);
+      // (Round only where the grass begins for the island's width. Where it
+      // begins for a bank between kerbs at different heights it may be only
+      // 0.5 m across, and a round end there is grass under 0.5 m across,
+      // the user's rule for the nose (their pins 4 and 5, 3 Dec): 0.38 m at
+      // 1356.6,592.0, the TPE nose. Cut square there, as before.)
       const spanL = Math.max(0.05, b.s - a.s);
-      const R = Math.min(b.m / 2, spanL * 0.9);
+      const R = Math.min(a.w, b.w) >= 1.5 ? Math.min(b.m / 2, spanL * 0.9) : 0;
       const ts = (g: number) => {
         if (!first) return lawn ? 0 : 1;
         const x = Math.min(R, Math.abs(g - 0.5) * b.m);
