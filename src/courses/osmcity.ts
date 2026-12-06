@@ -11473,8 +11473,11 @@ export async function buildPasirRisCourse(
     // Asked of the roads' lines, not of what is drawn: a road's side may lie
     // in the next tile, not built yet. Past the end of every road, where a
     // split's through road hands on to its branch, nobody draws it.)
+    // (ownTop: the top of the owner's wall, where owned found one.)
+    let ownTop = NaN;
     const owned = (x: number, z: number, y: number, nx: number, nz: number, walled = false) => {
       let hit = false;
+      ownTop = NaN;
       // (Its wall's end is cut back to where a circle the size of a nose's
       // round, just past the road's edge, lies clear of all other paving:
       // see openBesideOf. So a road owns the edge only where that holds.)
@@ -11507,6 +11510,9 @@ export async function buildPasirRisCourse(
         let ok = clear(cx, cz);
         for (let q = 0; q < 8 && ok; q++) ok = clear(cx + Math.cos((q * Math.PI) / 4) * R, cz + Math.sin((q * Math.PI) / 4) * R);
         hit = ok;
+        // (Its wall stands to its deck, ROAD_LIFT under the drawn road, and
+        // wallTop over that: 4.64 to 4.67 at 1373.2,598.4.)
+        if (ok) ownTop = (hasProfile[i] ? deckAtHit(i, seg, uc) : heightAt(x, z)) + wallTop(WALL_FROM + 1);
       });
       return hit;
     };
@@ -11924,7 +11930,20 @@ export async function buildPasirRisCourse(
           // drawn 6 mm from that wall, in another shade, the two flickering
           // in turn as the camera came near, 1367.2,601.1, the user's pin,
           // 3 Dec. See owned.)
-          if (owned((ax + bx) / 2, (az + bz) / 2, (ya + yb) / 2, nx, nz, true)) continue;
+          // (That wall stands to its own road's top, not to this kerb's:
+          // where the kerb stands over it, its side is drawn from that wall's
+          // top up. Left out whole, a slit up to 12 cm tall stood open under
+          // the kerb over the TPE nose's grass, 1373.2,598.4.)
+          // (And set back 1.5 cm under the kerb, that wall standing 1 cm out
+          // from it: its top lies within a few cm of what deckAtHit gives,
+          // and drawn in front of it the two shared their top few cm 8 mm
+          // apart, a strip flickering at the same pin.)
+          let inset = 0;
+          if (owned((ax + bx) / 2, (az + bz) / 2, (ya + yb) / 2, nx, nz, true)) {
+            const t = ownTop;
+            if (!(t === t) || Math.max(ya, yb) - t < 0.02) continue;
+            (fa = Math.max(fa, t - 0.05)), (fb = Math.max(fb, t - 0.05)), (inset = -0.017);
+          }
           // (A deck's kerb, the ground well down under the road itself: as
           // deep as its edge beam, not to the ground. Down to the ground, a
           // gap of 0.4 m in a flyover's beam stood a needle 10 m tall up to
@@ -11941,7 +11960,8 @@ export async function buildPasirRisCourse(
           // expressway, its kerb 9 cm from the expressway's, at 1339.2,575.5,
           // where no lawn was laid.)
           const v = kerb.pos.length / 3, sd = Math.hypot(ax - x0, az - z0);
-          kerb.pos.push(ax, Math.min(fa, ya), az, ax, ya, az, bx, Math.min(fb, yb), bz, bx, yb, bz);
+          const ix0 = ax + nx * inset, iz0 = az + nz * inset, ix1 = bx + nx * inset, iz1 = bz + nz * inset;
+          kerb.pos.push(ix0, Math.min(fa, ya), iz0, ix0, ya, iz0, ix1, Math.min(fb, yb), iz1, ix1, yb, iz1);
           kerb.uv.push(sd, 0, sd, 0.2, sd + Math.hypot(bx - ax, bz - az), 0, sd + Math.hypot(bx - ax, bz - az), 0.2);
           if ((az - bz) * nx + (bx - ax) * nz > 0) kerb.idx.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
           else kerb.idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
