@@ -98,7 +98,7 @@ const CHECKS = [
   // (Held at 1 on the whole map, the user's tap 3 Dec 19:02 UTC: the
   // one-piece TPE nose's low paving at its wall's foot, 1344.7,580.5, reads
   // 0.77 m from the lower road's line; the line is right beside the kerb.)
-  ['Every kerb has its edge line beside it, but at a mouth, crossing or gore', 'marks.js', '__checkKerbLines', 0, { whole: 1 }],
+  ['Every kerb has its edge line beside it, but at a mouth, crossing or gore', 'marks.js', '__checkKerbLines', 0],
   ['Every marking lies on the surface drawn under it, never more than 1 cm under it', 'marks.js', '__checkMarkDepth', 0, { whole: 1 }],
   // (A count that may only go down: 233 when it was written, the live build 262. The user's call, 2026-11-16: fixed in the next round.)
   ['Every marking lies on the surface drawn under it, never more than 4 cm up off it', 'marks.js', '__checkMarkFloat', 0, { whole: 233, trial: 31 }],
@@ -119,6 +119,18 @@ const CHECKS = [
   ['The TPE nose by the slip road: its yellow line runs all round it on the road, unbroken', 'onenose.js', '__checkONLine', 0],
   ['The TPE nose by the slip road: no step or kink along it over 1 cm, at its seams or anywhere', 'onenose.js', '__checkONAlong', 0],
   ['The TPE nose by the slip road: no hole in the paving between the roads', 'onenose.js', '__checkONHoles', 0],
+  // (The same seven at every one-piece nose, each in its own frame, the
+  // user's tap 6 Dec: held at the counts of branch nose-all fd32e62, ratchet
+  // down only. Most stand at a few noses: Tilt across up to 0.067 at nose
+  // 489, -1910.2,1757.0; Line at noses 2, 149, 304, 354, 360; Faces and
+  // Holes one or two a nose where a wall or face meets the old pieces.)
+  ['Every one-piece nose: no crease over 2 cm across a kerb top', 'onenose.js', '__checkONAllCrease', 0],
+  ['Every one-piece nose: no grass under 0.5 m across but in a patch\'s round start, none over 2 cm under its kerb', 'onenose.js', '__checkONAllLawn', 0, { whole: 1 }],
+  ['Every one-piece nose: every wall and face grows from nothing, never 5 cm taller than the slice before', 'onenose.js', '__checkONAllFaces', 0, { whole: 35 }],
+  ['Every one-piece nose: no kerb top tilts more than 1 in 20 across, nor along steeper than its roads by 1 in 50', 'onenose.js', '__checkONAllTilt', 0, { whole: 13 }],
+  ['Every one-piece nose: its yellow line runs all round it on the road, unbroken', 'onenose.js', '__checkONAllLine', 0, { whole: 10, trial: 1 }],
+  ['Every one-piece nose: no step or kink along it over 1 cm, at its seams or anywhere', 'onenose.js', '__checkONAllAlong', 0, { whole: 2 }],
+  ['Every one-piece nose: no hole in the paving between the roads', 'onenose.js', '__checkONAllHoles', 0, { whole: 32 }],
   // (The user's rules 1 and 2 at every point, 18 Nov.)
   ['Two roads at different heights never fold into one point: at every point, the paving either side within 0.3 m of one height', 'marks.js', '__checkTipSteps', 0],
   ['A kerb runs wherever an edge line has ground beyond it', 'marks.js', '__checkKerbBeside', 0],
@@ -155,7 +167,10 @@ const CHECKS = [
   // 32 on the user's tap, 5 Dec 15:23 UTC: the one-piece noses' kerbs ease
   // onto old kerbs that stand 1.8 cm over their road, 0.2 to 0.5 cm under
   // the mark, e.g. 1857.9,1867.2.)
-  ['An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top', 'outline.js', '__checkIslandTops', 0, { whole: 32, trial: 6 }],
+  // (Trial held at 10, the user's tap 6 Dec: main already reads 8 there; the
+  // one-piece noses add 1857.9,1867.2, held on the whole map too, and a
+  // 0.3 cm step where nose 2's kerb meets the old one at 1812.9,2042.5.)
+  ['An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top', 'outline.js', '__checkIslandTops', 0, { whole: 32, trial: 10 }],
   // (The reviewer's and feedback thread's rule, 20 Nov. The user held today's
   // dips and holes, and the top-edge count's six small lips in those holes,
   // at a count that may only go down (21 Nov), for a follow-up to fix. Its

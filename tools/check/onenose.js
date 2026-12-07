@@ -9,11 +9,17 @@
 //   no crease; the user's pin 2, "disjointed nose").
 // __checkONLawn: no grass on the island narrower than 0.5 m (the user's
 //   pins 4 and 5, grass showing through the wall), and none more than 2 cm
-//   under the kerb beside it.
+//   under the kerb beside it. Not within a grass patch's rounded start: the
+//   round end the user asked for (5 Dec) is narrower than 0.5 m at its
+//   first slices, up to its radius along (half the patch's width, at most
+//   0.5 m). The user's tap, 6 Dec.
 // __checkONFaces: every wall and face on the island grows from nothing: its
 //   height over the island's top never jumps more than 5 cm from one slice
 //   to the next (pin 3, "fin ends abruptly").
-// __checkONTilt: no kerb top on the island tilts more than 1 in 20.
+// __checkONTilt: no kerb top on the island tilts more than 1 in 20 across
+//   it, nor along it steeper than the roads beside it by over 1 in 50 (the
+//   user's tap 6 Dec: counted as one slope, paving on a hill failed as the
+//   old islands' kerbs do, 821 of them on main).
 // __checkONLine: the yellow line runs all round the island, 0.2 to 0.5 m
 //   out from its kerb on each side and round its point, on the road (0 to 3
 //   cm over it), never broken (pin 1, "broken yellow lines").
@@ -149,7 +155,7 @@ window.__onSlicesFor = (F) => {
     slices.push({ a, pts, cut, isle, X0, Z0 });
   }
   for (const sl of slices) sl.judged = sl.a <= F.judgeTo + 1e-9;
-  return { slices, place, half: HALF, judgeTo: F.judgeTo, DS, DT, tris, kerbTris, keys: [...keys] };
+  return { slices, place, frameAt, half: HALF, judgeTo: F.judgeTo, DS, DT, tris, kerbTris, keys: [...keys] };
 };
 // N1's own frame, as these checks first read it.
 window.__onSlices = () => (window.__onS ??= window.__onSlicesFor({ line: [[1305, 544], [1305 + 0.733 / Math.hypot(0.733, 0.68) * 80, 544 + 0.68 / Math.hypot(0.733, 0.68) * 80]], half: 2.5, judgeTo: 77 }));
@@ -183,7 +189,23 @@ window.__checkONLawn = (S0) => {
   const { slices, DT } = S0 ?? window.__onSlices();
   const bad = [];
   let n = 0;
-  for (const sl of slices) {
+  // (Each slice's grass across the island, and so where each patch begins.)
+  const G = slices.map((sl) => {
+    let g = 0;
+    if (sl.isle) for (let i = sl.isle[0]; i <= sl.isle[1]; i++) if (sl.pts[i].kind === 2) g++;
+    return g * DT;
+  });
+  /** Is slice k within the rounded start of its grass patch? */
+  const inStart = (k) => {
+    let k0 = k;
+    while (k0 > 0 && G[k0 - 1] > 0) k0--;
+    if (k0 === 0) return false;
+    let w = 0;
+    for (let j = k0; j < slices.length && slices[j].a - slices[k0].a <= 1.5 + 1e-9; j++) w = Math.max(w, G[j]);
+    return slices[k].a - slices[k0].a <= Math.min(0.5, w / 2) + 1e-6;
+  };
+  for (let k = 0; k < slices.length; k++) {
+    const sl = slices[k];
     if (!sl.isle || !sl.judged) continue;
     let run = 0;
     // (Asked of every point on the island: grass or not. Counted by grass
@@ -197,7 +219,7 @@ window.__checkONLawn = (S0) => {
           if (q && q.kind === 1 && q.y - p.y > 0.02 && !onWallBetween(sl, p.s, q.s)) bad.push({ ...onXZ(p), over: +(q.y - p.y).toFixed(3), what: 'grass under its kerb' });
         continue;
       }
-      if (run && run * DT < 0.5 - 1e-6) bad.push({ ...onXZ(sl.pts[i - 1]), over: +(0.5 - run * DT).toFixed(3), what: `grass ${(run * DT).toFixed(2)} m across` });
+      if (run && run * DT < 0.5 - 1e-6 && !inStart(k)) bad.push({ ...onXZ(sl.pts[i - 1]), over: +(0.5 - run * DT).toFixed(3), what: `grass ${(run * DT).toFixed(2)} m across` });
       run = 0;
     }
   }
@@ -236,6 +258,23 @@ window.__checkONTilt = (S0) => {
   const S = S0 ?? window.__onSlices();
   const bad = [];
   let n = 0;
+  // (The roads' slope along each slice: each side's road at the island's
+  // edge, against the slices either side.)
+  const edgeY = (sl, side) => {
+    if (!sl || !sl.isle) return NaN;
+    const i = side ? sl.isle[1] + 2 : sl.isle[0] - 2;
+    const p = sl.pts[i];
+    return p && p.kind === 0 ? p.y : NaN;
+  };
+  const roadSlope = S.slices.map((sl, k) => {
+    let m = NaN;
+    for (const side of [0, 1])
+      for (let j = Math.max(1, k - 2); j <= Math.min(S.slices.length - 2, k + 2); j++) {
+        const g = Math.abs(edgeY(S.slices[j + 1], side) - edgeY(S.slices[j - 1], side)) / (2 * S.DS);
+        if (g === g) m = m === m ? Math.max(m, g) : g;
+      }
+    return m;
+  });
   for (const t of S.kerbTris) {
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = S.tris[t];
     const mx = (ax + bx + cx) / 3, mz = (az + bz + cz) / 3;
@@ -246,8 +285,13 @@ window.__checkONTilt = (S0) => {
     const area = Math.hypot(nx, ny, nz) / 2;
     if (area < 1e-4) continue;
     n++;
-    const slope = Math.hypot(nx, nz) / Math.abs(ny);
-    if (slope > 0.05) bad.push({ x: +mx.toFixed(2), z: +mz.toFixed(2), over: +slope.toFixed(3), what: 'kerb top tilted' });
+    const f = S.frameAt(al), gx = -nx / ny, gz = -nz / ny;
+    const across = Math.abs(gx * f.cx + gz * f.cz), along = Math.abs(gx * f.ax + gz * f.az);
+    const rs = roadSlope[Math.max(0, Math.min(S.slices.length - 1, Math.round(al / S.DS)))];
+    // (Along: with no road read beside it, 1 in 20 as across.)
+    const lim = rs === rs ? rs + 0.02 : 0.05;
+    if (across > 0.05) bad.push({ x: +mx.toFixed(2), z: +mz.toFixed(2), over: +across.toFixed(3), what: 'kerb top tilted across' });
+    else if (along > lim) bad.push({ x: +mx.toFixed(2), z: +mz.toFixed(2), over: +(along - lim + 0.05).toFixed(3), what: `kerb top ${along.toFixed(3)} along, roads ${rs === rs ? rs.toFixed(3) : '?'}` });
   }
   return onOut(bad, n, 'slope');
 };
@@ -336,6 +380,9 @@ window.__checkONHoles = (S0) => {
 window.__checkONAll = (name) => {
   const d = globalThis.__osm;
   if (!d.oneLine || (!d.noses && !window.__onFrames)) return onOut([], 0);
+  // (A nose is known built once its tile is: every tile built first, or
+  // only the noses of tiles some check before had built were asked.)
+  if (!window.__onFrames) for (const k of d.farTiles()) d.tileAccs(k);
   window.__onFrames ??= d
     .noses()
     .filter((n) => n.built)
@@ -359,3 +406,6 @@ window.__checkONAll = (name) => {
   }
   return onOut(bad, n);
 };
+
+// The seven, of every one-piece nose on the map (run.cjs).
+for (const nm of ['Crease', 'Lawn', 'Faces', 'Tilt', 'Line', 'Along', 'Holes']) window['__checkONAll' + nm] = () => window.__checkONAll(nm);
