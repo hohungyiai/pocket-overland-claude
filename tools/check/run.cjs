@@ -24,6 +24,8 @@ const CHECKS = [
   ['The autosave keeps the car\'s spot, and your place on other drives', 'save.js', '__checkAutosave', 0.5],
   ['No frame draws more than the budget, anywhere on the map', 'perf.js', '__checkDrawn', 0],
   ['No slice of map building holds a frame up for more than 100 ms', 'perf.js', '__checkSlices', 0],
+  // (Plan "Build the map in the background", step 2: tiles built in a worker.)
+  ['The map\'s background worker builds every tile the same as the game itself does', 'worker.js', '__checkWorkerTiles', 0],
   ['Ground never rises above a road', 'ground.js', '__checkGround', 0],
   ['No pier stands on a road', 'piers.js', '__checkPiers', 0],
   ['At least 4.8 m headroom under every footbridge', 'footbridges.js', '__checkFootHeadroom', 0],
@@ -234,7 +236,12 @@ const CHECKS = [
   try {
     await new Promise((r) => setTimeout(r, 2500));
     // (Room for the whole map's lawn: each check reads every tile's meshes, and at the default heap the page ran out at the island checks.)
-    const launch = () => chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--max-old-space-size=8192'] });
+    // (2D canvases drawn in software, as they are on a phone's own CPU
+    // anyway at this size: drawn by the test machine's software GPU, the
+    // map picture (minimap.ts, 3600 px across) held the page up some 27 s
+    // in the compositor at the start, main's build and the background
+    // worker's alike, and the start time measured that. Found 7 Dec.)
+    const launch = () => chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-accelerated-2d-canvas', '--js-flags=--max-old-space-size=8192'] });
     let b = await launch();
     // (A page of its own, in a context of its own: closing the context ends
     // the renderer and frees all its memory, which a reload did not. And a
@@ -260,6 +267,17 @@ const CHECKS = [
     const t0 = Date.now();
     await p.goto(`http://localhost:${PORT}/?course=${process.env.COURSE || 'pasirris'}&debug`);
     await p.waitForFunction(() => window.game && globalThis.__osm, null, { timeout: 240000 });
+    // (Until the car can drive: with the map built in the background, the
+    // game is up before the ground round the car has come, and the car is
+    // held until it has.)
+    await p.waitForFunction(
+      () => {
+        const g = window.game, c = g.car.body.translation();
+        return !g.course.solidAt || [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([dx, dz]) => g.course.solidAt(c.x + dx, c.z + dz));
+      },
+      null,
+      { timeout: 240000, polling: 100 },
+    );
     await limitTiles(p);
     // (How long the game took to start, for the performance budget.)
     await p.evaluate((ms) => (window.__startMs = ms), Date.now() - t0);

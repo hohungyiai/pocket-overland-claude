@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { TileRecorder, replay, type Shared, type TileTag } from './tilerecord';
+import { TileRecorder, replay, replaySteps, type Op, type Shared, type TileTag } from './tilerecord';
+import { pageSearch } from './flags';
 
 // Tile streaming. The world is a grid of square tiles; each tile has three
 // layers that load and unload on their own:
@@ -17,7 +18,22 @@ import { TileRecorder, replay, type Shared, type TileTag } from './tilerecord';
 
 export const TILE = 200;
 
-const CLONE_RECORDS = /[?&]clonerec\b/.test(globalThis.location?.search ?? '');
+const CLONE_RECORDS = /[?&]clonerec\b/.test(pageSearch());
+
+/**
+ * Where a course's tiles are built in a background worker (plan "Build the
+ * map in the background", step 2): ask it for a tile layer by id, or tell
+ * it a tile asked for is no longer wanted. Its answer, the tile's record,
+ * comes back through TileStreamer.receive.
+ */
+export interface Remote {
+  ask(id: number, layer: Layer, i: number, j: number): void;
+  drop(id: number): void;
+}
+/** Tiles asked of the worker at once: the next is asked as one comes back, so it is never idle and never far ahead of what is wanted. */
+export const IN_FLIGHT = 2;
+/** A record from the worker is made real in slices of about this long, a few a frame. */
+export const REPLAY_SLICE_MS = 4;
 
 export interface TileKit {
   /**
@@ -48,6 +64,10 @@ interface TileLayer {
   steps: number;
   hidden?: boolean;
   coverable: THREE.Object3D[];
+  /** Built by the worker: its record once it has come (null once made real). */
+  ops?: Op[] | null;
+  /** Waiting on the worker: nothing to do here until its record comes. */
+  waiting?: boolean;
 }
 
 export type Layer = 'near' | 'far' | 'horizon';
@@ -63,7 +83,11 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
    * longest a finished tile's record took to be made real (one slice of
    * its own), so the checks can show what handing tiles over costs.
    */
-  stats = { near: 0, far: 0, horizon: 0, pending: 0, maxStepMs: 0, slowest: '', replayMs: 0 };
+  stats = { near: 0, far: 0, horizon: 0, pending: 0, maxStepMs: 0, slowest: '', replayMs: 0, remote: false };
+  /** Tiles asked of the worker and not yet come back: id -> the layer waiting for it. */
+  private asked = new Map<number, { key: string; layer: TileLayer }>();
+  private ids = 0;
+  private idOf = new WeakMap<TileLayer, number>();
 
   constructor(
     private scene: THREE.Scene,
@@ -77,8 +101,25 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
      * share, by name, and who hears of each tagged mesh as a tile's record
      * is made real.
      */
-    private record?: { shared: Shared; onTag?: (o: THREE.Mesh, tag: TileTag) => void },
-  ) {}
+    private record?: {
+      shared: Shared;
+      onTag?: (o: THREE.Mesh, tag: TileTag) => void;
+      /** Built in the background worker, not here (see Remote). */
+      remote?: Remote;
+      /**
+       * Work done here for a tile the worker builds, while it does: what
+       * the game itself reads of the place (a near tile's islands, for the
+       * height of the ground under the car). A slice at a time.
+       */
+      warm?: (layer: Layer, i: number, j: number) => Generator<void, void, void> | null;
+    },
+  ) {
+    this.stats.remote = !!record?.remote;
+  }
+
+  private get remote() {
+    return this.record?.remote;
+  }
 
   private tilesAround(x: number, z: number, r: number) {
     const out: { i: number; j: number; d: number }[] = [];
@@ -136,6 +177,70 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
     this.stats.replayMs = Math.max(this.stats.replayMs, performance.now() - s0);
   }
 
+  /**
+   * A tile the worker builds: what the game reads of it worked out here
+   * meanwhile, then (once its record has come) the record made real a few
+   * milliseconds at a time.
+   */
+  private *remoteJob(q: { layer: LayerName; i: number; j: number }, layer: TileLayer): Generator<void, void, void> {
+    const r = this.record!;
+    const w = r.warm?.(q.layer, q.i, q.j);
+    if (w) yield* w;
+    while (layer.ops === undefined) {
+      layer.waiting = true;
+      yield;
+    }
+    layer.waiting = false;
+    const ops = layer.ops!;
+    layer.ops = null;
+    yield* replaySteps(ops, r.shared, this.scene, this.world, this.RAPIER, () => !!layer.hidden, r.onTag, layer, REPLAY_SLICE_MS);
+  }
+
+  /** A tile layer's record from the worker. (One no longer wanted, or asked again since, is let go.) */
+  receive(id: number, ops: Op[]) {
+    const a = this.asked.get(id);
+    if (!a) return;
+    this.asked.delete(id);
+    if (this.loaded.get(a.key) !== a.layer) return;
+    a.layer.ops = ops;
+    a.layer.waiting = false;
+  }
+
+  /**
+   * Nothing to do here for now: every tile still wanted is waiting on the
+   * worker. (A loop building tiles until the ground is in stops then, and
+   * lets the worker's answers in.)
+   */
+  idle(): boolean {
+    if (!this.remote) return false;
+    for (const q of this.queue) {
+      const l = this.loaded.get(q.key);
+      if (l ? l.job && !l.waiting : this.asked.size < IN_FLIGHT) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The worker could not start or failed: build every tile here from now
+   * on, as before (each tile still waiting on it begun again).
+   */
+  goLocal() {
+    if (!this.remote) return;
+    this.record!.remote = undefined;
+    this.stats.remote = false;
+    this.asked.clear();
+    for (const [key, layer] of [...this.loaded]) if (layer.job) this.unload(key, layer);
+    this.lastPlan = { x: Infinity, z: Infinity };
+  }
+
+  /** Time the game spent taking in a message from the worker, counted as a build slice is. */
+  noteMain(ms: number, what: string) {
+    if (ms > this.stats.maxStepMs) {
+      this.stats.maxStepMs = ms;
+      this.stats.slowest = what;
+    }
+  }
+
   /** Work out what should be loaded around (x, z); queue builds, drop far tiles. */
   private plan(x: number, z: number) {
     const want = new Set<string>();
@@ -161,6 +266,8 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
   }
 
   private unload(key: string, layer: TileLayer) {
+    const id = this.idOf.get(layer);
+    if (id !== undefined && this.asked.delete(id)) this.remote?.drop(id);
     for (const o of layer.objects) this.scene.remove(o);
     for (const g of layer.geometries) g.dispose();
     for (const b of layer.bodies) this.world.removeRigidBody(b);
@@ -184,34 +291,82 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
     for (const o of h.coverable) o.visible = !covered;
   }
 
+  private open(q: { key: string; layer: LayerName; i: number; j: number }) {
+    const layer: TileLayer = { objects: [], geometries: [], bodies: [], job: null, steps: 0, coverable: [] };
+    if (q.layer === 'horizon') {
+      const f = this.loaded.get('far' + q.key.slice(7));
+      layer.hidden = !!f && !f.job;
+    }
+    this.loaded.set(q.key, layer);
+    this.stats[q.layer]++;
+    return layer;
+  }
+
+  /** One slice of a layer's build, timed. */
+  private step(q: { key: string; layer: LayerName }, layer: TileLayer, budgetMs: number) {
+    const s0 = performance.now();
+    if (layer.job!.next().done) {
+      layer.job = null;
+      if (q.layer === 'far') this.cover(q.key, true);
+    }
+    layer.steps++;
+    const ms = performance.now() - s0;
+    if (budgetMs !== Infinity && ms > this.stats.maxStepMs) {
+      this.stats.maxStepMs = ms;
+      this.stats.slowest = `${q.key}#${layer.steps}`;
+    }
+  }
+
+  /**
+   * With the worker: ask it for the next tiles wanted (a few at a time),
+   * and make real those whose records have come, nearest first, for up to
+   * `budgetMs`.
+   */
+  private workRemote(budgetMs: number) {
+    const t0 = performance.now();
+    const remote = this.remote!;
+    for (const q of this.queue) {
+      if (this.asked.size >= IN_FLIGHT) break;
+      if (this.loaded.has(q.key)) continue;
+      const layer = this.open(q);
+      const id = ++this.ids;
+      this.idOf.set(layer, id);
+      this.asked.set(id, { key: q.key, layer });
+      layer.job = this.remoteJob(q, layer);
+      remote.ask(id, q.layer, q.i, q.j);
+    }
+    for (let k = 0; k < this.queue.length; ) {
+      const q = this.queue[k];
+      const layer = this.loaded.get(q.key);
+      if (!layer) {
+        k++;
+        continue;
+      }
+      while (layer.job) {
+        this.step(q, layer, budgetMs);
+        if (layer.waiting) break;
+        if (performance.now() - t0 > budgetMs) return false;
+      }
+      if (layer.job) k++;
+      else this.queue.splice(k, 1);
+    }
+    this.stats.pending = this.queue.length;
+    return !this.queue.length;
+  }
+
   /** Advance builds for up to `budgetMs`. Returns true when nothing is pending. */
   private work(budgetMs: number) {
+    if (this.remote) return this.workRemote(budgetMs);
     const t0 = performance.now();
     while (this.queue.length) {
       const q = this.queue[0];
       let layer = this.loaded.get(q.key);
       if (!layer) {
-        layer = { objects: [], geometries: [], bodies: [], job: null, steps: 0, coverable: [] };
-        if (q.layer === 'horizon') {
-          const f = this.loaded.get('far' + q.key.slice(7));
-          layer.hidden = !!f && !f.job;
-        }
+        layer = this.open(q);
         layer.job = this.job(q, layer);
-        this.loaded.set(q.key, layer);
-        this.stats[q.layer]++;
       }
       while (layer.job) {
-        const s0 = performance.now();
-        if (layer.job.next().done) {
-          layer.job = null;
-          if (q.layer === 'far') this.cover(q.key, true);
-        }
-        layer.steps++;
-        const ms = performance.now() - s0;
-        if (budgetMs !== Infinity && ms > this.stats.maxStepMs) {
-          this.stats.maxStepMs = ms;
-          this.stats.slowest = `${q.key}#${layer.steps}`;
-        }
+        this.step(q, layer, budgetMs);
         if (performance.now() - t0 > budgetMs) return false;
       }
       this.queue.shift();
@@ -237,6 +392,9 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
   prepare(x: number, z: number, farNow = 600) {
     this.lastPlan = { x, z };
     this.plan(x, z);
+    // (With the worker, nothing is built here: the tiles are asked for as
+    // the frames run, and the car is held until its ground has come.)
+    if (this.remote) return;
     // The far edge of the skyline can stream in over the first seconds too.
     // (Never a far tile whose near tile is wanted now: see plan().)
     const farNeed = Math.max(farNow, this.radius.near);

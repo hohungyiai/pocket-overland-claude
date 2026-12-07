@@ -80,6 +80,12 @@ export interface Course {
   prepareAt?(x: number, z: number): void;
   /** Is the solid ground (and road) under (x, z) built yet? (Courses that stream their tiles.) */
   solidAt?(x: number, z: number): boolean;
+  /**
+   * Nothing to build here just now: every tile still wanted is being built
+   * by the map's background worker. A loop building tiles until the ground
+   * is in stops then, so the worker's answers can come in.
+   */
+  idle?(): boolean;
   /** Tile streaming counters, for the debug overlay. */
   streamStats?: () => { near: number; far: number; horizon: number; pending: number; maxStepMs: number };
   /**

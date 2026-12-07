@@ -62,6 +62,10 @@ window.__perfSurvey = async ({ seed = 1, spots = 16, frames = 20 } = {}) => {
       let slices = 0, buildMs = 0, worst = 0, slowest = '', over16 = 0;
       for (let c = 0; c < 200000; c++) {
         stats.maxStepMs = 0;
+        // (With the map's background worker, its answers come in between
+        // the game's own turns: a turn is let go by before each update, and
+        // the time taken to take in each answer is counted as a slice.)
+        if (stats.remote) await new Promise((r) => setTimeout(r, 0));
         const s0 = performance.now();
         g.course.update(s0 / 1000, 0, undefined, pos);
         buildMs += performance.now() - s0;
@@ -74,7 +78,7 @@ window.__perfSurvey = async ({ seed = 1, spots = 16, frames = 20 } = {}) => {
           if (stats.maxStepMs > 16) over16++;
         }
         if (!stats.pending) break;
-        if (c % 200 === 199) await new Promise((r) => setTimeout(r, 0));
+        if (!stats.remote && c % 200 === 199) await new Promise((r) => setTimeout(r, 0));
       }
       // Then what a frame there draws (the car at rest, the camera behind it).
       g.car.placeAt({ x, y, z }, yaw);
