@@ -22,5 +22,11 @@
   { "id": "C1768", "x": 1768.2, "z": 2113.1, "kind": "curved island end", "status": "control", "rules": ["S1", "S5"] },
   { "id": "S3", "x": -438.6, "z": -1826.1, "kind": "nose kerb with a seam (PR 74 follow-up w3)", "status": "fault", "fault": "seam across the nose's kerb", "rules": ["S1", "S2"] },
   { "id": "V1", "x": 1249.7, "z": 1898.0, "kind": "narrow channel, Tampines Viaduct to PIE (user 26 Nov)", "status": "fault", "fault": "wall blades on a low island; walls at two heights on one median", "rules": ["S3", "B3"] },
-  { "id": "V2", "x": 1134.9, "z": 1927.3, "kind": "narrow channel, Tampines Viaduct to PIE (user 26 Nov)", "status": "fault", "fault": "wall blades on a low island; walls at two heights on one median", "rules": ["S3", "B3"] }
+  { "id": "V2", "x": 1134.9, "z": 1927.3, "kind": "narrow channel, Tampines Viaduct to PIE (user 26 Nov)", "status": "fault", "fault": "wall blades on a low island; walls at two heights on one median", "rules": ["S3", "B3"] },
+  { "id": "N1-P1", "x": 1328, "z": 564.6, "r": 1, "kind": "the user's pin on the TPE nose, 3 Dec (build a4d8230)", "status": "fault", "fault": "broken yellow lines", "rules": ["S1", "S3", "B3", "N"] },
+  { "id": "N1-P2", "x": 1328.34, "z": 565.13, "r": 1, "kind": "the user's pin on the TPE nose, 3 Dec (build a4d8230)", "status": "fault", "fault": "disjointed nose construction", "rules": ["S1", "S3", "B3", "N"] },
+  { "id": "N1-P3", "x": 1330.21, "z": 567.05, "r": 1, "kind": "the user's pin on the TPE nose, 3 Dec (build a4d8230)", "status": "fault", "fault": "fin ends abruptly", "rules": ["S1", "S3", "B3", "N"] },
+  { "id": "N1-P4", "x": 1342.44, "z": 578.56, "r": 1, "kind": "the user's pin on the TPE nose, 3 Dec (build a4d8230)", "status": "fault", "fault": "grass sticking out of the wall", "rules": ["S1", "S3", "B3", "N"] },
+  { "id": "N1-P5", "x": 1339.96, "z": 576.2, "r": 1, "kind": "the user's pin on the TPE nose, 3 Dec (build a4d8230)", "status": "fault", "fault": "grass sticking out of the wall", "rules": ["S1", "S3", "B3", "N"] },
+  { "id": "N1-P6", "x": 1339.61, "z": 576.0, "r": 1, "kind": "the user's pin on the TPE nose, 3 Dec (build a4d8230)", "status": "fault", "fault": "weird artifact", "rules": ["S1", "S3", "B3", "N"] }
 ]

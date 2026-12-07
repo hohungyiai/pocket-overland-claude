@@ -7,7 +7,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const PORT = +(process.env.PORT || 4179);
-const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'] };
+const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js', 'finish.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'] };
 const CHECKS = [
   // [name, file, function, limit on the worst sample (m), known spots]
   // A check with known spots passes while it finds no more than that many:
@@ -95,6 +95,9 @@ const CHECKS = [
   // meshes. Redrawn maps only: today's map keeps its old lines until the
   // redrawn map replaces it.)
   ['An edge line never jumps sideways or breaks off and starts again', 'marks.js', '__checkEdgeBreaks', 0],
+  // (Held at 1 on the whole map, the user's tap 3 Dec 19:02 UTC: the
+  // one-piece TPE nose's low paving at its wall's foot, 1344.7,580.5, reads
+  // 0.77 m from the lower road's line; the line is right beside the kerb.)
   ['Every kerb has its edge line beside it, but at a mouth, crossing or gore', 'marks.js', '__checkKerbLines', 0],
   ['Every marking lies on the surface drawn under it, never more than 1 cm under it', 'marks.js', '__checkMarkDepth', 0, { whole: 1 }],
   // (A count that may only go down: 233 when it was written, the live build 262. The user's call, 2026-11-16: fixed in the next round.)
@@ -106,6 +109,28 @@ const CHECKS = [
   // (Held at these counts, the user's tap 28 Nov on PR 90: the ramp nose's kerb faces, up to 0.42 m at 1776.6,1423.8, and its 2.8 cm lawn step at 1778.43,1429.89, wait for the next change; the rest were there before.)
   ['Within 6 m of a nose, no kerb face stands taller than a kerb (0.25 m): a bigger drop is a wall', 'noses.js', '__checkNoseKerbFaces', 0, { whole: 17581, trial: 565 }],
   ['Within 6 m of a nose, no crease or step over 2 cm across the island\'s kerb or lawn', 'noses.js', '__checkNoseSteps', 0, { whole: 2, trial: 1 }],
+  // (The nose as one piece, the user's ask 3 Dec, tried on the TPE's nose by
+  // the slip road, their six pins: onenose.js. Zero tolerance, and each
+  // fails on main.)
+  ['The TPE nose by the slip road: no crease over 2 cm across a kerb top', 'onenose.js', '__checkONCrease', 0],
+  ['The TPE nose by the slip road: no grass under 0.5 m across, none over 2 cm under its kerb', 'onenose.js', '__checkONLawn', 0],
+  ['The TPE nose by the slip road: every wall and face grows from nothing, never 5 cm taller than 0.25 m before', 'onenose.js', '__checkONFaces', 0],
+  ['The TPE nose by the slip road: no kerb top tilts more than 1 in 20', 'onenose.js', '__checkONTilt', 0],
+  ['The TPE nose by the slip road: its yellow line runs all round it on the road, unbroken', 'onenose.js', '__checkONLine', 0],
+  ['The TPE nose by the slip road: no step or kink along it over 1 cm, at its seams or anywhere', 'onenose.js', '__checkONAlong', 0],
+  ['The TPE nose by the slip road: no hole in the paving between the roads', 'onenose.js', '__checkONHoles', 0],
+  // (The same seven at every one-piece nose, each in its own frame, the
+  // user's tap 6 Dec: held at the counts of branch nose-all fd32e62, ratchet
+  // down only. Most stand at a few noses: Tilt across up to 0.067 at nose
+  // 489, -1910.2,1757.0; Line at noses 2, 149, 304, 354, 360; Faces and
+  // Holes one or two a nose where a wall or face meets the old pieces.)
+  ['Every one-piece nose: no crease over 2 cm across a kerb top', 'onenose.js', '__checkONAllCrease', 0],
+  ['Every one-piece nose: no grass under 0.5 m across but in a patch\'s round start, none over 2 cm under its kerb', 'onenose.js', '__checkONAllLawn', 0, { whole: 1 }],
+  ['Every one-piece nose: every wall and face grows from nothing, never 5 cm taller than the slice before', 'onenose.js', '__checkONAllFaces', 0, { whole: 35 }],
+  ['Every one-piece nose: no kerb top tilts more than 1 in 20 across, nor along steeper than its roads by 1 in 50', 'onenose.js', '__checkONAllTilt', 0, { whole: 13 }],
+  ['Every one-piece nose: its yellow line runs all round it on the road, unbroken', 'onenose.js', '__checkONAllLine', 0, { whole: 10, trial: 1 }],
+  ['Every one-piece nose: no step or kink along it over 1 cm, at its seams or anywhere', 'onenose.js', '__checkONAllAlong', 0, { whole: 2 }],
+  ['Every one-piece nose: no hole in the paving between the roads', 'onenose.js', '__checkONAllHoles', 0, { whole: 32 }],
   // (The user's rules 1 and 2 at every point, 18 Nov.)
   ['Two roads at different heights never fold into one point: at every point, the paving either side within 0.3 m of one height', 'marks.js', '__checkTipSteps', 0],
   ['A kerb runs wherever an edge line has ground beyond it', 'marks.js', '__checkKerbBeside', 0],
@@ -133,9 +158,19 @@ const CHECKS = [
   ['Every top edge over a fall has a face down to what lies below: no slit, no square wall end, no floating lawn', 'watertight.js', '__checkWatertight', 0, { pasirris: 881, whole: 44, trial: 13 }],
   ['Nothing is seen through under a road\'s or a kerb\'s edge: no slit to the ground under a small step (rule S4)', 'watertight.js', '__checkSeeThrough', 0, { whole: 242, pasirris: 1367 }],
   ['The ground never stands over a kerb, a road\'s edge or a wall\'s top beside it', 'watertight.js', '__checkGroundOverTops', 0, { pasirris: 4, whole: 1 }],
+  // (The user's flicker pin, 1367.2,601.1, 3 Dec: two surfaces in one place
+  // fight in the depth test. Held at main's counts on the user's tap
+  // (02:21 UTC, 4 Dec: "Hold today's counts, fix down"), to go down only.)
+  ['No two different surfaces lie in the same place (no flicker)', 'overlap.js', '__checkOverlap', 0, { whole: 1470, pasirris: 400, trial: 141 }],
   // (The whole map's held at 31, the user's call on 24 Nov (00:27 UTC):
-  // ten more with the one-sheet lawn, 0.1 to 2.4 cm low; may only go down.)
-  ['An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top', 'outline.js', '__checkIslandTops', 0, { whole: 31, trial: 6 }],
+  // ten more with the one-sheet lawn, 0.1 to 2.4 cm low; may only go down.
+  // 32 on the user's tap, 5 Dec 15:23 UTC: the one-piece noses' kerbs ease
+  // onto old kerbs that stand 1.8 cm over their road, 0.2 to 0.5 cm under
+  // the mark, e.g. 1857.9,1867.2.)
+  // (Trial held at 10, the user's tap 6 Dec: main already reads 8 there; the
+  // one-piece noses add 1857.9,1867.2, held on the whole map too, and a
+  // 0.3 cm step where nose 2's kerb meets the old one at 1812.9,2042.5.)
+  ['An island is never lower than the road beside it: every kerb 3 cm over the road, the island level with its top', 'outline.js', '__checkIslandTops', 0, { whole: 32, trial: 10 }],
   // (The reviewer's and feedback thread's rule, 20 Nov. The user held today's
   // dips and holes, and the top-edge count's six small lips in those holes,
   // at a count that may only go down (21 Nov), for a follow-up to fix. Its

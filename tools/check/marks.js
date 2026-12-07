@@ -161,6 +161,17 @@ window.__checkKerbLines = (all = false) => {
   // (Nor at a crossing: the edge line stops at the zebra, and the kerb
   // round a divider's nose there has none. Up to 2 m either side of it.)
   const atCrossing = (x, z) => window.__atCrossing(x, z, 2, 2.5);
+  // (The nearest point to (x, z), within 1.5 m, whose top surface is a road's.)
+  const roadEdge = (x, z, y) => {
+    for (let r = 0.05; r <= 1.5 + 1e-9; r += 0.05)
+      for (let q = 0; q < 32; q++) {
+        const px = x + Math.cos((q * Math.PI) / 16) * r, pz = z + Math.sin((q * Math.PI) / 16) * r;
+        let top = -Infinity, kind = null;
+        for (const h of F.flatAt(px, pz)) if (Math.abs(h.h - y) <= 0.6 && h.h > top && h.kind !== 'white' && h.kind !== 'yellow') (top = h.h), (kind = h.kind);
+        if (kind === 'road') return [px, pz];
+      }
+    return null;
+  };
   const bad = [];
   let n = 0;
   const seen = new Set();
@@ -176,7 +187,20 @@ window.__checkKerbLines = (all = false) => {
     const sx = -(L[3] - L[1]) / ll, sz = (L[2] - L[0]) / ll;
     if (window.__markStopOk(x, z, y) || atCrossing(x, z) || [1.2, -1.2].some((o) => d.stopsAt(x + sx * o, z + sz * o, y).paving)) continue;
     n++;
-    const g = near(x, z, y);
+    let g = near(x, z, y);
+    // (Measured from the kerb's road edge, but only where it is wider than
+    // a kerb: a one-piece nose's paved point is kerb up to 1.5 m across, and
+    // its middle lay 0.78 to 1.09 m from the line drawn round it, 20 places
+    // on the whole map, 1356.5,591.5 among them. The user's tap, 6 Dec.
+    // Only inside a nose the build made in one piece, and only where the
+    // road lies over 0.45 m off: a kerb triangle has corners on both sides
+    // of a kerb, so on an ordinary kerb (0.37-0.6 m across) its middle is
+    // never over 0.4 m from the road. Every other kerb is measured from its
+    // middle, as before.)
+    if (g > 0.75 && d.noseAt && d.noseAt(x, z) >= 0) {
+      const e = roadEdge(x, z, y);
+      if (e && Math.hypot(e[0] - x, e[1] - z) > 0.45) g = near(e[0], e[1], y);
+    }
     if (g <= 0.75) continue;
     // (Asked of the road the kerb edges: the one whose edge lies nearest
     // it, within 0.6 m, and a lined road within a metre of it. A

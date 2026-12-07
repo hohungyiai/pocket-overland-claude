@@ -115,6 +115,22 @@ window.__finishIndex = () => {
     });
     return found;
   };
+  // A one-piece nose's own paved round tip at (x, z): inside the outline of
+  // a nose the build made in one piece, with that nose's paving (drawn as
+  // kerb) on top within tol of y. The sliver and split-gap checks leave it
+  // out (the user's call on 5 Dec, 15:23 UTC: the tip reaches to where the
+  // roads are 0.5 m apart, e.g. -417.8,-102.3 on the TPE, and is solid,
+  // kerbed and ringed by the yellow line). Grass, a hole or a gap between
+  // the tip and a road still counts; the one-nose checks (onenose.js) cover
+  // the tip itself.
+  const noseTipAt = (x, z, y, tol = 0.6) => {
+    if (!d.noseAt || d.noseAt(x, z) < 0) return false;
+    let top = null, kind = null;
+    each(x, z, (k, h) => {
+      if (Math.abs(h - y) <= tol && !(h <= top)) (top = h), (kind = KINDS[k]);
+    });
+    return kind === 'kerb';
+  };
   // Every road, walked at a fixed spacing along its WHOLE length (inside the
   // junctions at its ends too): f(i, s, x, z, tx, tz, y, half, k) with k the
   // piece of its middle line the point is on.
@@ -204,7 +220,7 @@ window.__finishIndex = () => {
     }
     return -1;
   };
-  return (window.__finIdx = { flatAt, asphaltAt, asphaltSpan, lineAt, roadAt, sheets, shortSheets, walk, places });
+  return (window.__finIdx = { flatAt, asphaltAt, asphaltSpan, lineAt, noseTipAt, roadAt, sheets, shortSheets, walk, places });
 };
 
 // The outside edge of every road, followed along its whole length. At each
@@ -319,6 +335,7 @@ window.__checkSlivers = (all = false, THIN = 1.4, RUN = 3) => {
           for (const r of run) {
             const f = side ? 1 : -1;
             const o = r.w[side] + r.gap[side] / 2;
+            if (F.noseTipAt(r.x + r.tz * f * o, r.z - r.tx * f * o, r.y)) continue;
             pts.push({ road: d.edges[i].name || d.edges[i].cls, i, s: +r.s.toFixed(1), x: +(r.x + r.tz * f * o).toFixed(1), z: +(r.z - r.tx * f * o).toFixed(1), gap: +r.gap[side].toFixed(1), value: +(THIN - r.gap[side]).toFixed(1) });
           }
         run = [];

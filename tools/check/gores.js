@@ -1,4 +1,4 @@
-// In-page check (run with ?debug, after seams.js): where two roads at one
+// In-page check (run with ?debug, after seams.js and finish.js): where two roads at one
 // level split apart or come together at a small angle (a slip road leaving
 // an expressway, a road dividing round a median), the road is whole between
 // them until they are clear of each other (GORE m apart): no wedge of grass
@@ -6,6 +6,7 @@
 window.__checkGores = (all = false) => {
   const d = globalThis.__osm;
   const { drawnAt } = window.__roadIndex();
+  const F = window.__finishIndex ? window.__finishIndex() : null;
   const GORE = 1.5;
   const byNode = new Map();
   d.edges.forEach((e, i) => {
@@ -64,6 +65,9 @@ window.__checkGores = (all = false) => {
           const mx = (ea[0] + eb[0]) / 2, mz = (ea[1] + eb[1]) / 2;
           const y = (ya + yb) / 2;
           if (Math.abs(drawnAt(mx, mz, y) - y) < 0.5) continue;
+          // (A one-piece nose's own paved round tip, solid and kerbed, is
+          // not a gap: finish.js's noseTipAt, the user's call on 5 Dec.)
+          if (F && F.noseTipAt(mx, mz, y)) continue;
           const key = `${Math.round(mx / 3)},${Math.round(mz / 3)}`;
           if (seen.has(key)) continue;
           seen.add(key);

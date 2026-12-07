@@ -4392,6 +4392,18 @@ export async function buildPasirRisCourse(
     }
     return top;
   };
+  // ---------- One nose (prototype, 3 Dec) ----------
+  // The user's ask (3 Dec): build a nose as ONE shape that owns its kerbs,
+  // wall, grass and lines, the roads stopping at it, instead of each road
+  // and piece finishing it on its own. Tried first on the TPE's nose by the
+  // slip road (N1, 1327.8,564.9), the user's six pins of 3 Dec. Behind a
+  // switch: ?onepiece=0 builds it the old way.
+  const ONE_NOSE = oneLine && !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('onepiece') === '0');
+  type NoseRow = { s: number; a: XZ; b: XZ; ya: number; yb: number; sep: number };
+  type NoseCand = { A: number; B: number; j: number; rows: NoseRow[]; yOn: (i: number, s: number, x: number, z: number) => number };
+  let oneNose: NoseCand | null = null;
+  /** Every pair of roads out from a joint that part (stage 1 of the rollout, 3 Dec): each a nose to build. */
+  const noseCands: NoseCand[] = [];
   {
     /** Road i's drawn height at distance s along it, at (x, z). */
     const roadY = (i: number, k: number, u: number, s: number, x: number, z: number) => {
@@ -4426,16 +4438,19 @@ export async function buildPasirRisCourse(
       for (let p = 0; p < l.length; p++)
         for (let q = p + 1; q < l.length; q++) {
           const A = l[p], B = l[q];
-          if (elevated[A] !== elevated[B]) continue;
+          // (A ramp and the road it leaves: no gore, but a one-piece nose.)
+          const mixed = elevated[A] !== elevated[B];
+          if (mixed && !ONE_NOSE) continue;
           const a0 = out(A, j, 0), a1 = out(A, j, 20), b1 = out(B, j, 20);
           const va = [a1.x - a0.x, a1.z - a0.z], vb = [b1.x - a0.x, b1.z - a0.z];
           if ((va[0] * vb[0] + va[1] * vb[1]) / (Math.hypot(va[0], va[1]) * Math.hypot(vb[0], vb[1]) || 1) < COS) continue;
           // (Pieces: two roads may draw apart and close in again.)
           let rows: { a: XZ; b: XZ; ya: number; yb: number }[] = [];
           let last: { a: XZ; b: XZ; ya: number; yb: number } | null = null;
+          const every: NoseRow[] = [];
           let brk0 = false;
           const finish = (brk1 = false) => {
-            if (rows.length >= 2) gores.push({ ring: [...rows.map((r) => r.a), ...rows.map((r) => r.b).reverse()], rows, deck: goreDeck(A, B), A, B, brk: [brk0, brk1] });
+            if (rows.length >= 2 && !mixed) gores.push({ ring: [...rows.map((r) => r.a), ...rows.map((r) => r.b).reverse()], rows, deck: goreDeck(A, B), A, B, brk: [brk0, brk1] });
             if (rows.length) brk0 = false;
             rows = [];
           };
@@ -4457,6 +4472,7 @@ export async function buildPasirRisCourse(
             const sep = Math.hypot(pa.x - pb.x, pa.z - pb.z) - pa.h - pb.h;
             const ya = roadY(A, pa.k, pa.u, pa.s, ea[0], ea[1]);
             const yb = roadY(B, pb.k, pb.u, pb.s, eb[0], eb[1]);
+            if (ONE_NOSE) every.push({ s, a: ea, b: eb, ya, yb, sep });
             // (Two roads at different levels part as one climbs: no gore.
             // Paved across up to 25 cm apart, as two roads side by side are;
             // past that, each keeps its own kerb or wall, and no nose joins
@@ -4487,6 +4503,33 @@ export async function buildPasirRisCourse(
             if (sep >= GORE) finish();
           }
           finish();
+          if (ONE_NOSE && every.length > 6) {
+            const J = j;
+            noseCands.push({
+              A,
+              B,
+              j: J,
+              rows: every,
+              yOn: (i: number, s: number, x: number, z: number) => {
+                const p = out(i, J, s);
+                return roadY(i, p.k, p.u, p.s, x, z) + ROAD_LIFT;
+              },
+            });
+          }
+          // (The prototype's nose: the pair whose edges pass the TPE nose's old point.)
+          if (ONE_NOSE && !oneNose && every.some((r) => Math.hypot((r.a[0] + r.b[0]) / 2 - 1327.8, (r.a[1] + r.b[1]) / 2 - 564.9) < 1.5)) {
+            const J = j;
+            oneNose = {
+              A,
+              B,
+              j: J,
+              rows: every,
+              yOn: (i: number, s: number, x: number, z: number) => {
+                const p = out(i, J, s);
+                return roadY(i, p.k, p.u, p.s, x, z) + ROAD_LIFT;
+              },
+            };
+          }
         }
     });
     // Alongside. Two roads at one level that run side by side with less
@@ -4500,6 +4543,7 @@ export async function buildPasirRisCourse(
     // one surface: a ramp beside the road it left. And not where a gore out
     // from a joint has paved the ground already.)
     gores.forEach((_, id) => gridGore(id));
+    const alongFrom = gores.length;
     const COS_NEAR = Math.cos((50 * Math.PI) / 180);
     const widest = EHALF.reduce((m, h) => Math.max(m, h), 0) + 1;
     const far2 = (GORE + widest) * (GORE + widest);
@@ -4678,6 +4722,80 @@ export async function buildPasirRisCourse(
         finish();
       }
     });
+    // (Stage 1 of the one-piece noses: each end of a strip like this where
+    // it widens to a verge is a nose too, as at N2 by the TPE, 1776.5,1424,
+    // which no joint gives. Its rows from up to 25 m back in the strip (not past its other end) to where
+    // the two roads stand GORE + 3 m apart, a metre apart, as the joint
+    // pairs' are.)
+    if (ONE_NOSE)
+      for (let g = alongFrom; g < gores.length; g++) {
+        const G = gores[g];
+        const A = G.A, B = G.B;
+        if (A === undefined || B === undefined || G.rows.length < 2) continue;
+        for (const end of [0, 1] as const) {
+          if (G.brk?.[end]) continue;
+          const row = end ? G.rows[G.rows.length - 1] : G.rows[0];
+          const other = end ? G.rows[0] : G.rows[G.rows.length - 1];
+          if (Math.hypot(row.a[0] - row.b[0], row.a[1] - row.b[1]) < 1.2) continue;
+          const sa = sAlong(A, row.a[0], row.a[1]);
+          const so = sAlong(A, other.a[0], other.a[1]);
+          const dir = Math.sign(sa - so) || 1;
+          // (Back no further than the strip's own other end: past it the two may stand apart again.)
+          const back = Math.min(25, Math.floor(Math.abs(sa - so)));
+          const lo = JX.trimA[A] || 0, hi = ELEN[A] - (JX.trimB[A] || 0);
+          const at = walker(A);
+          const rowsN: NoseRow[] = [];
+          for (let d = -back; d <= 40; d++) {
+            const sA = sa + dir * d;
+            if (sA < lo || sA > hi) {
+              if (d < 0) continue;
+              break;
+            }
+            const pa = at(sA);
+            // (Toward B, as the strip's own row lies.)
+            let nx = -pa.tz, nz = pa.tx;
+            if ((row.b[0] - row.a[0]) * nx + (row.b[1] - row.a[1]) * nz < 0) (nx = -nx), (nz = -nz);
+            const ha = lerp(halfAtE(A, pa.k), halfAtE(A, pa.k + 1), pa.u);
+            const ea0: XZ = [pa.x + nx * ha, pa.z + nz * ha];
+            const ea = stripEdgeAt(A, pa.k, pa.x, pa.z, ea0[0], ea0[1]) ?? ea0;
+            // (The nearest road beside A's edge on B's side, running with it:
+            // B itself, or the piece it carries on into, as the strip hops.)
+            let best = Infinity, bB = -1, bk = -1, bu = 0;
+            roads.each(ea[0], ea[1], GORE + 4 + widest, (C, k) => {
+              if (C === A || JX.internal[C] || elevated[C] !== elevated[A] || edges[C].a === edges[C].b) return;
+              const Q = EP[C];
+              const vx = Q[k + 1][0] - Q[k][0], vz = Q[k + 1][1] - Q[k][1];
+              const l2 = vx * vx + vz * vz || 1;
+              if (Math.abs((vx * pa.tx + vz * pa.tz) / Math.sqrt(l2)) < COS_NEAR) return;
+              const u = Math.max(0, Math.min(1, ((ea[0] - Q[k][0]) * vx + (ea[1] - Q[k][1]) * vz) / l2));
+              if ((k === 0 && u <= 0) || (k === Q.length - 2 && u >= 1)) return;
+              const x = Q[k][0] + vx * u, z = Q[k][1] + vz * u;
+              if ((x - pa.x) * nx + (z - pa.z) * nz <= 0) return;
+              const dd = Math.hypot(x - ea[0], z - ea[1]) - lerp(halfAtE(C, k), halfAtE(C, k + 1), u) - (C === B ? 0.3 : 0);
+              if (dd < best) (best = dd), (bB = C), (bk = k), (bu = u);
+            });
+            if (bB < 0) {
+              if (d < 0) continue;
+              break;
+            }
+            const QB = EP[bB];
+            const mx = lerp(QB[bk][0], QB[bk + 1][0], bu), mz = lerp(QB[bk][1], QB[bk + 1][1], bu);
+            const sB = ECUM[bB][bk] + bu * (ECUM[bB][bk + 1] - ECUM[bB][bk]);
+            if (sB < (JX.trimA[bB] || 0) || sB > ELEN[bB] - (JX.trimB[bB] || 0)) {
+              if (d < 0) continue;
+              break;
+            }
+            const hb = lerp(halfAtE(bB, bk), halfAtE(bB, bk + 1), bu);
+            const dB = Math.hypot(ea[0] - mx, ea[1] - mz) || 1;
+            const eb0: XZ = [mx + ((ea[0] - mx) / dB) * hb, mz + ((ea[1] - mz) / dB) * hb];
+            const eb = stripEdgeAt(bB, bk, mx, mz, eb0[0], eb0[1]) ?? eb0;
+            const sep = dB - hb;
+            rowsN.push({ s: d + back, a: ea, b: eb, ya: roadY(A, pa.k, pa.u, pa.s, ea[0], ea[1]), yb: roadY(bB, bk, bu, sB, eb[0], eb[1]), sep });
+            if (d > 15 && sep > GORE + 3) break;
+          }
+          if (rowsN.length > 6) noseCands.push({ A, B, j: -1 - g, rows: rowsN, yOn: () => 0 });
+        }
+      }
     // Dividers (see DIV_W): each pair of roads on the ground once, from the
     // lower-numbered, along its whole length, its junctions' paving too
     // (there the junction's paving has the roads' heights): a slip road
@@ -6052,7 +6170,7 @@ export async function buildPasirRisCourse(
           // along: each stretch's wall and parapet were cut back at its
           // ends, and stood in square-ended panels with gaps between them,
           // 1777.2,1425.9 to 1781,1437 (the user's spot, 26 Nov).)
-          const clear = (x: number, z: number) => !coveredBy(line, x, z, yy, true) && !inJoint(x, z, yy) && !inGore(x, z) && !inNose(x, z) && !(oneLine && onPaved(x, z, yy));
+          const clear = (x: number, z: number) => wallClear(line, x, z, yy);
           if (!clear(cx, cz)) return false;
           for (let q = 0; q < 8; q++) {
             const c = Math.cos((q * Math.PI) / 4) * R, s = Math.sin((q * Math.PI) / 4) * R;
@@ -11254,6 +11372,18 @@ export async function buildPasirRisCourse(
    */
   /** How far the ground must fall past a raised road's edge for a missing side to be drawn there (m): less, and its side would be a kerb's height, nothing showing under it. */
   const GAP_DROP = 1;
+  /**
+   * Does a raised road's wall still run at (x, z), y: clear of all paving
+   * at its level? One rule for the wall itself (openBesideOf) and for the
+   * missing-wall pass's test of whether a road in the next tile draws its
+   * own wall there (wallGaps' owned). Two copies of it had drifted: the
+   * wall's own counted other roads at its level only (26 Nov), the other
+   * any road below too, so it took a wall drawn from the next tile for
+   * one cut back, and drew a second wall 6 mm from the first, in another
+   * shade: the two flickered in turn as the camera came near, 1367.2,601.1
+   * (the user's pin, 3 Dec).
+   */
+  const wallClear = (i: number, x: number, z: number, y: number) => !coveredBy(i, x, z, y, true) && !inJoint(x, z, y) && !inGore(x, z) && !inNose(x, z) && !(oneLine && onPaved(x, z, y));
   const gapWalls = new Map<string, { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number; ph0: number; ph1: number }[]>();
   function* wallGaps(k: string, deck: Acc, kerb: Acc, kit: TileKit): Generator<void, void, void> {
     const E = kerbOuter.get(k) ?? [];
@@ -11343,8 +11473,11 @@ export async function buildPasirRisCourse(
     // Asked of the roads' lines, not of what is drawn: a road's side may lie
     // in the next tile, not built yet. Past the end of every road, where a
     // split's through road hands on to its branch, nobody draws it.)
-    const owned = (x: number, z: number, y: number, nx: number, nz: number) => {
+    // (ownTop: the top of the owner's wall, where owned found one.)
+    let ownTop = NaN;
+    const owned = (x: number, z: number, y: number, nx: number, nz: number, walled = false) => {
       let hit = false;
+      ownTop = NaN;
       // (Its wall's end is cut back to where a circle the size of a nose's
       // round, just past the road's edge, lies clear of all other paving:
       // see openBesideOf. So a road owns the edge only where that holds.)
@@ -11352,7 +11485,21 @@ export async function buildPasirRisCourse(
       const cx = x + nx * 0.14, cz = z + nz * 0.14;
       roads.each(x, z, 16, (i, seg) => {
         if (hit || JX.internal[i]) return;
+        // (Asked for a kerb's side: only a road with a profile draws a wall
+        // of its own. A road on the ground in the next tile has none, and
+        // taking it for the owner left the kerb's side open over a drop of
+        // 8 to 40 cm, the ground seen under it, at 322 places along tile
+        // edges, 1832.4,-598.8 the deepest. Nor does one with a profile
+        // where the ground falls less than WALL_FROM past it, as its own
+        // wall asks, 0.6 and 1.6 m out: 12 places more, 1798.0,2016.6.)
+        if (walled && !hasProfile[i]) return;
+        // (The cheap tests first, the heights last: asked of every 0.5 m of
+        // every open kerb side, with the heights first this one search
+        // cost 9 minutes of the whole map's 15 of tile building, hitches up
+        // to 0.76 s, at 1661,2481 the worst.)
         const P = EP[i], a = P[seg], b = P[seg + 1];
+        // (Drawn in this tile, what was drawn answers: see gapsOf.)
+        if (tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) === k) return;
         const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1;
         const u = ((x - a[0]) * dx + (z - a[1]) * dz) / L2;
         if ((u < -0.01 && seg === 0) || (u > 1.01 && seg === P.length - 2)) return;
@@ -11362,12 +11509,14 @@ export async function buildPasirRisCourse(
         const at = ECUM[i][seg] + uc * (ECUM[i][seg + 1] - ECUM[i][seg]);
         if (at < (JX.trimA[i] || 0) - 0.05 || at > ELEN[i] - (JX.trimB[i] || 0) + 0.05) return;
         if (Math.abs((hasProfile[i] ? deckAtHit(i, seg, uc) : heightAt(x, z)) + ROAD_LIFT - y) > 0.5) return;
-        // (Drawn in this tile, what was drawn answers: see gapsOf.)
-        if (tileKey((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) === k) return;
-        const clear = (px: number, pz: number) => !coveredBy(i, px, pz, y) && !inJoint(px, pz, y) && !inGore(px, pz) && !inNose(px, pz) && !(oneLine && onPaved(px, pz, y));
+        if (walled && y - Math.min(heightAt(x + nx * 0.6, z + nz * 0.6), heightAt(x + nx * 1.6, z + nz * 1.6)) < WALL_FROM + 0.05) return;
+        const clear = (px: number, pz: number) => wallClear(i, px, pz, y);
         let ok = clear(cx, cz);
         for (let q = 0; q < 8 && ok; q++) ok = clear(cx + Math.cos((q * Math.PI) / 4) * R, cz + Math.sin((q * Math.PI) / 4) * R);
         hit = ok;
+        // (Its wall stands to its deck, ROAD_LIFT under the drawn road, and
+        // wallTop over that: 4.64 to 4.67 at 1373.2,598.4.)
+        if (ok) ownTop = (hasProfile[i] ? deckAtHit(i, seg, uc) : heightAt(x, z)) + wallTop(WALL_FROM + 1);
       });
       return hit;
     };
@@ -11697,6 +11846,11 @@ export async function buildPasirRisCourse(
       for (const [ga, gb] of tall) {
         const m = Math.max(1, Math.ceil(((gb - ga) * L) / 0.5));
         for (let q = 0; q < m; q++) {
+          // (Before each piece, not each edge: each asks wants, owned among it.)
+          if (pause()) {
+            yield;
+            slice = performance.now();
+          }
           const pa = ga + ((gb - ga) * q) / m, pb = ga + ((gb - ga) * (q + 1)) / m;
           const dm = wants((pa + pb) / 2);
           if (!(dm === dm)) continue;
@@ -11777,9 +11931,35 @@ export async function buildPasirRisCourse(
       for (const [ga, gb] of gapsOf(x0, z0, x1, z1, y0, y1, -0.03, -0.12, 0.045)) {
         const m = Math.max(1, Math.ceil(((gb - ga) * L) / 0.5));
         for (let q = 0; q < m; q++) {
+          // (Before each piece, not each gap: a long kerb's pieces, each
+          // asked of the next tile's roads (owned), held a frame up 96 ms at
+          // tile -1,14, one gap's worth at a time.)
+          if (pause()) {
+            yield;
+            slice = performance.now();
+          }
           const [ax, az, ya] = P(ga + ((gb - ga) * q) / m), [bx, bz, yb] = P(ga + ((gb - ga) * (q + 1)) / m);
           let fa = groundY(ax + nx * 0.05, az + nz * 0.05) - 0.05, fb = groundY(bx + nx * 0.05, bz + nz * 0.05) - 0.05;
           if (ya - fa < 0.1 && yb - fb < 0.1) continue;
+          // (Nor where a road in the next tile draws its own wall along the
+          // kerb: this tile's sheets do not hold it, and a second face was
+          // drawn 6 mm from that wall, in another shade, the two flickering
+          // in turn as the camera came near, 1367.2,601.1, the user's pin,
+          // 3 Dec. See owned.)
+          // (That wall stands to its own road's top, not to this kerb's:
+          // where the kerb stands over it, its side is drawn from that wall's
+          // top up. Left out whole, a slit up to 12 cm tall stood open under
+          // the kerb over the TPE nose's grass, 1373.2,598.4.)
+          // (And set back 1.5 cm under the kerb, that wall standing 1 cm out
+          // from it: its top lies within a few cm of what deckAtHit gives,
+          // and drawn in front of it the two shared their top few cm 8 mm
+          // apart, a strip flickering at the same pin.)
+          let inset = 0;
+          if (owned((ax + bx) / 2, (az + bz) / 2, (ya + yb) / 2, nx, nz, true)) {
+            const t = ownTop;
+            if (!(t === t) || Math.max(ya, yb) - t < 0.02) continue;
+            (fa = Math.max(fa, t - 0.05)), (fb = Math.max(fb, t - 0.05)), (inset = -0.017);
+          }
           // (A deck's kerb, the ground well down under the road itself: as
           // deep as its edge beam, not to the ground. Down to the ground, a
           // gap of 0.4 m in a flyover's beam stood a needle 10 m tall up to
@@ -11796,7 +11976,8 @@ export async function buildPasirRisCourse(
           // expressway, its kerb 9 cm from the expressway's, at 1339.2,575.5,
           // where no lawn was laid.)
           const v = kerb.pos.length / 3, sd = Math.hypot(ax - x0, az - z0);
-          kerb.pos.push(ax, Math.min(fa, ya), az, ax, ya, az, bx, Math.min(fb, yb), bz, bx, yb, bz);
+          const ix0 = ax + nx * inset, iz0 = az + nz * inset, ix1 = bx + nx * inset, iz1 = bz + nz * inset;
+          kerb.pos.push(ix0, Math.min(fa, ya), iz0, ix0, ya, iz0, ix1, Math.min(fb, yb), iz1, ix1, yb, iz1);
           kerb.uv.push(sd, 0, sd, 0.2, sd + Math.hypot(bx - ax, bz - az), 0, sd + Math.hypot(bx - ax, bz - az), 0.2);
           if ((az - bz) * nx + (bx - ax) * nz > 0) kerb.idx.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
           else kerb.idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
@@ -14285,15 +14466,1164 @@ export async function buildPasirRisCourse(
   // (An island's top as well, where it is lifted to its kerbs: drawn and
   // not driven on, it hid a fall of up to 1.3 m to the ground under it, at
   // -134.8,-53.3 beside the expressway.)
-  const keepSurf = (k: string, a: Acc | undefined, lawn?: Acc) => {
+  // ---------- One nose (prototype, 3 Dec): the shape, cut into its tile ----------
+  // One outline for the island: from its rounded point, where the two roads
+  // are still level and 0.8 m apart, to where it is 1.5 m across and the
+  // verge's own pieces carry on. Everything on it is drawn from that one
+  // outline and the two roads' own edges and heights: the kerb along each
+  // road (3 cm over its road), the point's kerb round the end, the island's
+  // top (kerb-top paving where it is under 0.5 m across between the kerbs,
+  // grass where wider), the higher road's wall from the island's top to
+  // its kerb (from nothing at the point, rule N) with its parapet sized as
+  // the road's own is, and the yellow line 0.35 m out round it all. What
+  // the roads and the old builders drew there is cut away first: inside the
+  // outline the paving ahead of the old point, and within 0.6 m of it the
+  // old kerbs, faces, grass, walls and yellow lines. The far end is cut
+  // across on one row, where the old pieces carry on: matched there, the
+  // grass eased over the last 6 m to the verge's.
+  type NosePiece = { hp: [number, number, number][]; bb: [number, number, number, number]; P: XZ[] };
+  const nosePiece = (P: XZ[]): NosePiece => {
+    let cx = 0, cz = 0;
+    for (const p of P) (cx += p[0] / P.length), (cz += p[1] / P.length);
+    const hp: [number, number, number][] = [];
+    const bb: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let q = 0; q < P.length; q++) {
+      const p = P[q], r = P[(q + 1) % P.length];
+      (bb[0] = Math.min(bb[0], p[0])), (bb[1] = Math.min(bb[1], p[1])), (bb[2] = Math.max(bb[2], p[0])), (bb[3] = Math.max(bb[3], p[1]));
+      let a = -(r[1] - p[1]), b = r[0] - p[0];
+      const l = Math.hypot(a, b);
+      if (l < 1e-9) continue;
+      (a /= l), (b /= l);
+      let c = -(a * p[0] + b * p[1]);
+      if (a * cx + b * cz + c > 0) (a = -a), (b = -b), (c = -c);
+      hp.push([a, b, c]);
+    }
+    return { hp, bb, P };
+  };
+  /**
+   * Does polygon V (x, z) reach more than e into the convex piece C? (A
+   * piece's edge cuts all the way across what it splits: a road's long
+   * strip piece that only met the island's edge was split far out along
+   * the edge's line, and its neighbour, not split there, left a crack: the
+   * road gap check's 1351.5,600 and 1353.8,597.6.)
+   */
+  const intoPiece = (V: number[][], C: NosePiece, e: number) => {
+    for (const h of C.hp) if (Math.min(...V.map((v) => h[0] * v[0] + h[1] * v[2] + h[2])) >= -e) return false;
+    for (let q = 0; q < V.length; q++) {
+      const a = V[q], b = V[(q + 1) % V.length];
+      const ex = b[0] - a[0], ez = b[2] - a[2], el = Math.hypot(ex, ez);
+      if (el < 1e-6) continue;
+      const nx = -ez / el, nz = ex / el;
+      const side = V.reduce((m, v) => m + nx * (v[0] - a[0]) + nz * (v[2] - a[2]), 0);
+      if (Math.abs(side) < 1e-9) {
+        // (An upright piece, a line seen from above: either side of it.)
+        const ds = C.P.map((p) => nx * (p[0] - a[0]) + nz * (p[1] - a[2]));
+        if (Math.min(...ds) >= -e || Math.max(...ds) <= e) return false;
+        continue;
+      }
+      const sg = Math.sign(side);
+      if (C.P.every((p) => sg * (nx * (p[0] - a[0]) + nz * (p[1] - a[2])) <= e)) return false;
+    }
+    return true;
+  };
+  /** Polygon V (each point's attributes, x y z first) less the convex piece C: the parts outside it (V itself if untouched). */
+  const lessPiece = (V: number[][], C: NosePiece, e: number): number[][][] => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const v of V) (x0 = Math.min(x0, v[0])), (x1 = Math.max(x1, v[0])), (z0 = Math.min(z0, v[2])), (z1 = Math.max(z1, v[2]));
+    if (x1 <= C.bb[0] + 1e-4 || x0 >= C.bb[2] - 1e-4 || z1 <= C.bb[1] + 1e-4 || z0 >= C.bb[3] - 1e-4 || !intoPiece(V, C, e)) return [V];
+    const out: number[][][] = [];
+    let cur = V;
+    for (const h of C.hp) {
+      const d = cur.map((v) => h[0] * v[0] + h[1] * v[2] + h[2]);
+      if (Math.min(...d) >= -1e-4) {
+        out.push(cur);
+        return out;
+      }
+      if (Math.max(...d) <= 1e-4) continue;
+      const lo: number[][] = [], hi: number[][] = [];
+      for (let q = 0; q < cur.length; q++) {
+        const p = cur[q], r = cur[(q + 1) % cur.length], dp = d[q], dr = d[(q + 1) % cur.length];
+        if (dp <= 0) lo.push(p);
+        if (dp >= 0) hi.push(p);
+        if ((dp < 0 && dr > 0) || (dp > 0 && dr < 0)) {
+          const t = dp / (dp - dr);
+          const m = p.map((x, i) => x + (r[i] - x) * t);
+          lo.push(m);
+          hi.push(m);
+        }
+      }
+      if (hi.length >= 3) out.push(hi);
+      cur = lo;
+      if (cur.length < 3) return out;
+    }
+    return out;
+  };
+  /** Cuts the pieces out of an acc's triangles (those parts gone, the rest kept, split along the pieces' edges). */
+  const noseCut = (a: Acc, pieces: NosePiece[], e: number, whole?: XZ[]) => {
+    const nv = a.pos.length / 3;
+    const hasCol = a.col.length === nv * 3, hasNrm = a.nrm.length === nv * 3, hasUv = a.uv.length === nv * 2;
+    const bb = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const c of pieces) (bb[0] = Math.min(bb[0], c.bb[0])), (bb[1] = Math.min(bb[1], c.bb[1])), (bb[2] = Math.max(bb[2], c.bb[2])), (bb[3] = Math.max(bb[3], c.bb[3]));
+    const vtx = (i: number) => {
+      const v = [a.pos[i * 3], a.pos[i * 3 + 1], a.pos[i * 3 + 2], hasUv ? a.uv[i * 2] : 0, hasUv ? a.uv[i * 2 + 1] : 0];
+      if (hasCol) v.push(a.col[i * 3], a.col[i * 3 + 1], a.col[i * 3 + 2]);
+      if (hasNrm) v.push(a.nrm[i * 3], a.nrm[i * 3 + 1], a.nrm[i * 3 + 2]);
+      return v;
+    };
+    const idx: number[] = [];
+    for (let t = 0; t + 2 < a.idx.length; t += 3) {
+      const I = [a.idx[t], a.idx[t + 1], a.idx[t + 2]];
+      const xs = I.map((i) => a.pos[i * 3]), zs = I.map((i) => a.pos[i * 3 + 2]);
+      if (Math.max(...xs) <= bb[0] || Math.min(...xs) >= bb[2] || Math.max(...zs) <= bb[1] || Math.min(...zs) >= bb[3]) {
+        idx.push(...I);
+        continue;
+      }
+      // (Pieces within 3 m of a weld kept whole or dropped whole: see the
+      // yellow line's weld in buildNose. Kept only with no corner in the
+      // island: by their middles, one half of a line's square was kept and
+      // the other dropped, and the line's edge ran in a 4 cm notch at the
+      // seam, -1884.8,3552.8.)
+      if (whole) {
+        const cx = (xs[0] + xs[1] + xs[2]) / 3, cz = (zs[0] + zs[1] + zs[2]) / 3;
+        // (Or with a corner that near: a long piece reaching into the island
+        // from 12 m out, clipped along the island's side, left a sliver of
+        // line running across the lane near 3540.4,3528.4.)
+        if (whole.some((w) => Math.hypot(cx - w[0], cz - w[1]) < 3.5 || [0, 1, 2].some((q) => Math.hypot(xs[q] - w[0], zs[q] - w[1]) < 3.5))) {
+          if (![0, 1, 2].some((q) => pieces.some((c) => c.hp.every((h) => h[0] * xs[q] + h[1] * zs[q] + h[2] < 1e-4)))) idx.push(...I);
+          continue;
+        }
+      }
+      const V0 = I.map(vtx);
+      let polys = [V0];
+      for (const c of pieces) {
+        polys = polys.flatMap((P) => lessPiece(P, c, e));
+        if (!polys.length) break;
+      }
+      if (polys.length === 1 && polys[0] === V0) {
+        idx.push(...I);
+        continue;
+      }
+      for (const P of polys) {
+        let ax = 0, ay = 0, az = 0;
+        for (let q = 1; q + 1 < P.length; q++) {
+          const ux = P[q][0] - P[0][0], uy = P[q][1] - P[0][1], uz = P[q][2] - P[0][2];
+          const wx = P[q + 1][0] - P[0][0], wy = P[q + 1][1] - P[0][1], wz = P[q + 1][2] - P[0][2];
+          (ax += uy * wz - uz * wy), (ay += uz * wx - ux * wz), (az += ux * wy - uy * wx);
+        }
+        if (Math.hypot(ax, ay, az) < 1e-7) continue;
+        const b0 = a.pos.length / 3;
+        for (const v of P) {
+          a.pos.push(v[0], v[1], v[2]);
+          if (hasUv) a.uv.push(v[3], v[4]);
+          if (hasCol) a.col.push(v[5], v[6], v[7]);
+          if (hasNrm) a.nrm.push(v[hasCol ? 8 : 5], v[hasCol ? 9 : 6], v[hasCol ? 10 : 7]);
+        }
+        for (let q = 1; q + 1 < P.length; q++) idx.push(b0, b0 + q, b0 + q + 1);
+      }
+    }
+    // (No T-junctions: a corner the cut made on an edge two triangles
+    // shared is put into the other one too, or the two edges, each a hair
+    // off the line in float32, leave a crack between them: the seam check
+    // found one at 1361.6,592.1 on the Tampines Viaduct, 3 Dec.)
+    const fresh: number[] = [];
+    for (let i = nv; i < a.pos.length / 3; i++) fresh.push(i);
+    // (New corners within 2 mm of each other made one corner, across: two
+    // road strips cut by today's island already met 0.7 mm apart at the
+    // island's edge, and the cut kept the wedge between them right across
+    // the TPE and the Tampines Viaduct at 1353.8,597.6 and 1361.6,592.1,
+    // under 1 mm wide. Each keeps its own height.)
+    {
+      const SNAP = 0.002, cell = new Map<string, number[]>();
+      // (Onto the corners already there first, which stay put: the
+      // viaduct's strip ended on a corner today's island cut had made,
+      // 1.7 mm from the new one, 1361.6,592.1.)
+      for (let v = 0; v < nv; v++) {
+        const x = a.pos[v * 3], z = a.pos[v * 3 + 2];
+        if (x < bb[0] - 1 || x > bb[2] + 1 || z < bb[1] - 1 || z > bb[3] + 1) continue;
+        const key = `${Math.floor(x / SNAP)},${Math.floor(z / SNAP)}`;
+        (cell.get(key) ?? cell.set(key, []).get(key)!).push(v);
+      }
+      for (const v of fresh) {
+        const x = a.pos[v * 3], z = a.pos[v * 3 + 2];
+        const ci = Math.floor(x / SNAP), cj = Math.floor(z / SNAP);
+        let to = -1;
+        for (let di = -1; di <= 1 && to < 0; di++)
+          for (let dj = -1; dj <= 1 && to < 0; dj++)
+            for (const w of cell.get(`${ci + di},${cj + dj}`) ?? [])
+              if (Math.hypot(a.pos[w * 3] - x, a.pos[w * 3 + 2] - z) < SNAP && Math.abs(a.pos[w * 3 + 1] - a.pos[v * 3 + 1]) < 0.02) {
+                to = w;
+                break;
+              }
+        if (to >= 0) {
+          a.pos[v * 3] = a.pos[to * 3];
+          a.pos[v * 3 + 2] = a.pos[to * 3 + 2];
+        } else (cell.get(`${ci},${cj}`) ?? cell.set(`${ci},${cj}`, []).get(`${ci},${cj}`)!).push(v);
+      }
+    }
+    const freshAt = new Map<number, number[]>();
+    for (const v of fresh) {
+      const c = Math.floor(a.pos[v * 3]) * 100003 + Math.floor(a.pos[v * 3 + 2]);
+      (freshAt.get(c) ?? freshAt.set(c, []).get(c)!).push(v);
+    }
+    const lerpAt = (i: number, j: number, t: number, at: number) => {
+      const n = a.pos.length / 3;
+      // (Its x and z exactly, its height the edge's own: the road's
+      // strips do not all meet at one height, 1.4 cm apart at
+      // 1326.4,563.0, and the edge must not sag to the other's.)
+      a.pos.push(a.pos[at * 3], a.pos[i * 3 + 1] + (a.pos[j * 3 + 1] - a.pos[i * 3 + 1]) * t, a.pos[at * 3 + 2]);
+      if (hasUv) for (let c = 0; c < 2; c++) a.uv.push(a.uv[i * 2 + c] + (a.uv[j * 2 + c] - a.uv[i * 2 + c]) * t);
+      if (hasCol) for (let c = 0; c < 3; c++) a.col.push(a.col[i * 3 + c] + (a.col[j * 3 + c] - a.col[i * 3 + c]) * t);
+      if (hasNrm) for (let c = 0; c < 3; c++) a.nrm.push(a.nrm[i * 3 + c] + (a.nrm[j * 3 + c] - a.nrm[i * 3 + c]) * t);
+      return n;
+    };
+    const P3 = (i: number) => [a.pos[i * 3], a.pos[i * 3 + 1], a.pos[i * 3 + 2]];
+    // (At most four splits a new corner, in all: a corner on the line of a
+    // flat sliver's three sides split it without end, at 188,-465, 3 Dec.)
+    let budget = 4 * fresh.length;
+    for (let pass = 0, split = 1; split && pass < 12 && budget > 0; pass++) {
+      split = 0;
+      for (let t = 0, T = idx.length; t + 2 < T && budget > 0; t += 3) {
+        {
+          const P0 = P3(idx[t]), P1 = P3(idx[t + 1]), P2 = P3(idx[t + 2]);
+          if (Math.abs((P1[0] - P0[0]) * (P2[2] - P0[2]) - (P1[2] - P0[2]) * (P2[0] - P0[0])) < 1e-7) continue;
+        }
+        for (let k = 0; k < 3; k++) {
+          const i = idx[t + k], j = idx[t + ((k + 1) % 3)], o = idx[t + ((k + 2) % 3)];
+          const A = P3(i), B = P3(j);
+          const dx = B[0] - A[0], dz = B[2] - A[2], L2 = dx * dx + dz * dz;
+          if (L2 < 1e-8 || Math.max(A[0], B[0]) < bb[0] - 1 || Math.min(A[0], B[0]) > bb[2] + 1 || Math.max(A[2], B[2]) < bb[1] - 1 || Math.min(A[2], B[2]) > bb[3] + 1) continue;
+          let hit = -1, ht = 0;
+          // (Only the new corners near the edge: bucketed a metre square.)
+          const near: number[] = [];
+          const L = Math.sqrt(L2), seen = new Set<number>();
+          for (let q = 0; q <= Math.ceil(L); q++) {
+            const x = A[0] + (dx * Math.min(q, L)) / L, z = A[2] + (dz * Math.min(q, L)) / L;
+            for (let a2 = -1; a2 <= 1; a2++)
+              for (let b2 = -1; b2 <= 1; b2++) {
+                const c = (Math.floor(x) + a2) * 100003 + Math.floor(z) + b2;
+                if (seen.has(c)) continue;
+                seen.add(c);
+                for (const v of freshAt.get(c) ?? []) near.push(v);
+              }
+          }
+          for (const v of near) {
+            if (v === i || v === j) continue;
+            const px = a.pos[v * 3] - A[0], pz = a.pos[v * 3 + 2] - A[2];
+            const u = (px * dx + pz * dz) / L2;
+            if (u <= 1e-4 || u >= 1 - 1e-4) continue;
+            if (Math.abs(px * dz - pz * dx) / Math.sqrt(L2) > 3e-4) continue;
+            if (Math.abs(a.pos[v * 3 + 1] - (A[1] + (B[1] - A[1]) * u)) > 0.01) continue;
+            (hit = v), (ht = u);
+            break;
+          }
+          if (hit < 0) continue;
+          const m = lerpAt(i, j, ht, hit);
+          idx.splice(t, 3, i, m, o);
+          idx.push(m, j, o);
+          split = 1;
+          budget--;
+          break;
+        }
+      }
+    }
+    a.idx = idx;
+  };
+  const NOSE_PAD = 0.6;
+  const NOSE_GONE: AccKey[] = ['kerb', 'kerbSide', 'kerbFoot', 'lawn', 'lawnWall', 'roadSide', 'deck', 'yellow'];
+  type NoseBuilt = { tile: string; road: NosePiece[]; zone: NosePiece[]; add: Map<AccKey, Acc>; surf: Acc; info: Record<string, unknown>; welds: XZ[] };
+  /** Each candidate's nose once built (null where it fell back), by its index in noseCands. */
+  const noseBuiltAt = new Map<number, NoseBuilt | null>();
+  const noseWhyAt = new Map<number, string>();
+  /** (Why the nose was not built, where it was not: it falls back to the old pieces.) */
+  let noseWhy = '';
+  /** The tile each candidate's point lies in, and the candidates in each tile. */
+  let noseTiles: Map<string, number[]> | null = null;
+  const nosesIn = (k: string) => {
+    if (!noseTiles) {
+      noseTiles = new Map();
+      noseCands.forEach((N, id) => {
+        const S = noseShape(N);
+        if (S.why) return void noseWhyAt.set(id, S.why);
+        const r = N.rows[S.ic];
+        const t = tileKey((r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2);
+        (noseTiles!.get(t) ?? noseTiles!.set(t, []).get(t)!).push(id);
+      });
+    }
+    return noseTiles.get(k) ?? [];
+  };
+  /**
+   * Where a pair of roads' nose lies along its rows: the lower road (L),
+   * each row's width straight across to the higher road's edge (negative
+   * where the edges have crossed over: the two roads still overlap), the
+   * point (ic: where it is first 0.5 m across, room for a rounded kerb,
+   * counted back from the far end) and the far end (ie: GORE across, where
+   * the verge's own pieces carry on).
+   */
+  let zebraGrid: Map<number, number[]> | null = null;
+  /** Within `along` m (along the road) of a zebra crossing's stripes? */
+  const nearZebra = (x: number, z: number, along: number) => {
+    if (!zebraGrid) {
+      zebraGrid = new Map();
+      crossings.forEach((c, q) => {
+        const k = Math.floor(c.c[0] / 16) * 100003 + Math.floor(c.c[1] / 16);
+        (zebraGrid!.get(k) ?? zebraGrid!.set(k, []).get(k)!).push(q);
+      });
+    }
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const q of zebraGrid.get((Math.floor(x / 16) + i) * 100003 + Math.floor(z / 16) + j) ?? []) {
+          const c = crossings[q];
+          const vx = x - c.c[0], vz = z - c.c[1];
+          // (Its stripes and its stop line, as onCross reads them: at -1610.9,1137.5 the point stood on the stop line.)
+          const al = vx * c.t[0] + vz * c.t[1];
+          if (al > -CROSS_W / 2 - along && al < STOP_AT - CROSS_FROM - CROSS_W / 2 + 0.2 + along && Math.abs(vx * c.t[1] - vz * c.t[0]) < c.half + 0.5) return true;
+        }
+    return false;
+  };
+  const noseShape = (N: NoseCand) => {
+    const R = N.rows;
+    let most = R[0];
+    for (const r of R) if (Math.abs(r.yb - r.ya) > Math.abs(most.yb - most.ya)) most = r;
+    const lowA = most.ya <= most.yb;
+    const Lc = R.map((r) => (lowA ? r.a : r.b)), Hc = R.map((r) => (lowA ? r.b : r.a));
+    const yHc = R.map((r) => (lowA ? r.yb : r.ya));
+    const across = (q: number) => {
+      const p = Lc[q];
+      let best = { d: Infinity, P: Hc[q], y: yHc[q], s: R[q].s, side: 0 };
+      for (let k = Math.max(0, q - 30); k + 1 < Math.min(R.length, q + 31); k++) {
+        const A0 = Hc[k], A1 = Hc[k + 1];
+        const dx = A1[0] - A0[0], dz = A1[1] - A0[1], l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((p[0] - A0[0]) * dx + (p[1] - A0[1]) * dz) / l2));
+        const P: XZ = [A0[0] + dx * t, A0[1] + dz * t];
+        const d = Math.hypot(P[0] - p[0], P[1] - p[1]);
+        if (d < best.d) best = { d, P, y: lerp(yHc[k], yHc[k + 1], t), s: lerp(R[k].s, R[k + 1].s, t), side: Math.sign(dx * (p[1] - A0[1]) - dz * (p[0] - A0[0])) };
+      }
+      return best;
+    };
+    const X = R.map((_, q) => across(q));
+    // (Which side the lower road's edge lies on where they have parted: the far row.)
+    // (Parted: the roads' own lines GORE apart, edge to edge. Where they
+    // overlap, the edges facing each other cross over and lie far apart too.)
+    let far = -1;
+    for (let q = 0; q < R.length; q++)
+      if (R[q].sep >= GORE && X[q].d >= GORE) {
+        far = q;
+        break;
+      }
+    if (far < 0) return { why: 'never parts', lowA, Lc, Hc, X, ic: -1, ie: -1 };
+    const sd = X[far].side || 1;
+    const wAt = X.map((x) => (x.side === sd ? x.d : -x.d));
+    const ie = far;
+    let ic = -1;
+    for (let q = ie; q >= 0 && wAt[q] >= 0.5; q--) ic = q;
+    // (Its point clear of any zebra crossing by 2.5 m: at -1610.9,1137.5 the
+    // point stood in the crossing over the road's mouth.)
+    // (Its middle and both its sides: the point lies between two roads'
+    // crossings, and its middle cleared both while its sides stood on them.)
+    while (ic >= 0 && ic < ie && [R[ic].a, R[ic].b, [(R[ic].a[0] + R[ic].b[0]) / 2, (R[ic].a[1] + R[ic].b[1]) / 2]].some((p) => nearZebra(p[0], p[1], 2.5))) ic++;
+    if (ic < 0 || ie - ic < 6) return { why: `too short: ${ic} ${ie}`, lowA, Lc, Hc, X, ic, ie };
+    // (Two roads side by side under GORE apart for more than 150 m are not a nose.)
+    if (R[ie].s - R[ic].s > 150) return { why: `too long: ${(R[ie].s - R[ic].s).toFixed(0)} m`, lowA, Lc, Hc, X, ic, ie };
+    return { why: '', lowA, Lc, Hc, X, ic, ie, wAt };
+  };
+  /** The nose's shape and pieces, from its rows (and the old verge's grass at the far end, read off the tile's accs before the cut). */
+  const buildNose = (N: NoseCand, accs: Map<AccKey, Acc>): NoseBuilt | null => {
+    const R = N.rows;
+    // (Straight across from each point of the lower road's edge to the
+    // higher's, noseShape: the rows pair points the same distance out
+    // along each road, which at the TPE lie up to 0.7 m apart along the
+    // island: across a row, the island read 1.0 m wide where it is 0.68.)
+    const S = noseShape(N);
+    if (S.why) return ((noseWhy = S.why), null);
+    const { lowA, Lc } = S;
+    let ic = S.ic;
+    let ie = S.ie;
+    let oldAt: (x: number, z: number, y: number) => boolean = () => true;
+    let level = false;
+    // (Its point no further out than the old island's own, where the two
+    // roads stand level there: the paving between two roads side by side
+    // is road, the user's rule (23:07 UTC, 11 Nov), and a point carried out
+    // into it stood across lanes, at 982.3,-612.7 and 3116.6,151.3, and
+    // 15 m out at -1904,3552.3. Where they part in height (over GORE_STEP),
+    // as at the TPE's nose N1, nothing paves between them, and the point
+    // goes where the gap opens.)
+    {
+      const kinds = (['kerb', 'lawn'] as AccKey[]).map((k) => accs.get(k)).filter((a): a is Acc => !!a);
+      let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+      // (On past the far row: there, where the gap reaches GORE, the old point stands.)
+      const qEnd = Math.min(R.length - 1, ie + 25);
+      for (let q = ic; q <= qEnd; q++) for (const p of [Lc[q], S.X[q].P]) (bx0 = Math.min(bx0, p[0] - 1)), (bx1 = Math.max(bx1, p[0] + 1)), (bz0 = Math.min(bz0, p[1] - 1)), (bz1 = Math.max(bz1, p[1] + 1));
+      const T: [Acc, number][] = [];
+      for (const a of kinds)
+        for (let t = 0; t + 2 < a.idx.length; t += 3) {
+          const xs = [0, 1, 2].map((c) => a.pos[a.idx[t + c] * 3]), zs = [0, 1, 2].map((c) => a.pos[a.idx[t + c] * 3 + 2]);
+          if (Math.max(...xs) < bx0 || Math.min(...xs) > bx1 || Math.max(...zs) < bz0 || Math.min(...zs) > bz1) continue;
+          T.push([a, t]);
+        }
+      oldAt = (x: number, z: number, y: number) =>
+        T.some(([a, t]) => {
+          const P = a.pos, i0 = a.idx[t] * 3, i1 = a.idx[t + 1] * 3, i2 = a.idx[t + 2] * 3;
+          const d0 = (P[i1 + 2] - P[i2 + 2]) * (P[i0] - P[i2]) + (P[i2] - P[i1]) * (P[i0 + 2] - P[i2 + 2]);
+          if (Math.abs(d0) < 1e-9) return false;
+          const l1 = ((P[i1 + 2] - P[i2 + 2]) * (x - P[i2]) + (P[i2] - P[i1]) * (z - P[i2 + 2])) / d0, l2 = ((P[i2 + 2] - P[i0 + 2]) * (x - P[i2]) + (P[i0] - P[i2]) * (z - P[i2 + 2])) / d0, l3 = 1 - l1 - l2;
+          return l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6 && Math.abs(l1 * P[i0 + 1] + l2 * P[i1 + 1] + l3 * P[i2 + 1] - y) < 1;
+        });
+      // (Level all along: a ramp parting from its road anywhere along the nose keeps the point where the gap opens.)
+      let dyMax = 0;
+      for (let q = ic; q <= ie; q++) dyMax = Math.max(dyMax, Math.abs(R[q].ya - R[q].yb));
+      level = dyMax <= GORE_STEP;
+      if (level) {
+        let q = ic;
+        for (; q <= qEnd; q++) {
+          const a = Lc[q], b = S.X[q].P;
+          if (oldAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (R[q].ya + R[q].yb) / 2 + ROAD_LIFT)) break;
+        }
+        if (q > qEnd) return ((noseWhy = 'no old point near'), null);
+        // (A row before the first on the old island: the rows are a metre
+        // apart, and from the first the old point's yellow ring stood out
+        // past the new one's, two lines round the point, 1205.0,-325.1.)
+        ic = Math.max(ic, q - 1);
+        // (On the old point's own row where the row before stands by a
+        // crossing's stop line, -64.1,-1456.0; never further back than the
+        // old point: pushed 2.5 m clear, the old point's kerb and yellow ring
+        // were left standing in front of the new one, -52.5,-1456.9.)
+        // (Nor behind it: the old point's kerb would stand in front of the new.)
+        if (ic > q + 1) return ((noseWhy = 'old point ahead of the new one'), null);
+        if (ic === q - 1 && [R[ic].a, R[ic].b, [(R[ic].a[0] + R[ic].b[0]) / 2, (R[ic].a[1] + R[ic].b[1]) / 2]].some((p) => nearZebra(p[0], p[1], 2.5))) ic = q;
+      }
+      // (A level nose's old point stands where the gap reaches GORE, the
+      // far row itself: the new one runs on 8 m over the old island's
+      // body, its seam there.)
+      if (ie - ic < 8) ie = Math.min(R.length - 1, ic + 8);
+      if (ie - ic < 6) return ((noseWhy = 'old point too near its far end'), null);
+    }
+    let kerbAt: (x: number, z: number, y: number) => boolean = () => false;
+    let kerbY: (x: number, z: number, y: number) => number = () => NaN;
+    // (Carried on past the old island's own rounded end, where that stands
+    // past the far row: at a level gore the old island begins with its own
+    // nose round the gore's end, and the new one stopped square in front of
+    // it with a gap of road between, -1888.5,3553.6. To the first two rows
+    // with the old kerb along both its edges.)
+    {
+      const kb = accs.get('kerb');
+      const last = Math.min(R.length - 1, ie + 25);
+      if (kb) {
+        let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+        for (let q = ic; q <= last; q++) for (const p of [Lc[q], S.X[q].P]) (bx0 = Math.min(bx0, p[0] - 1)), (bx1 = Math.max(bx1, p[0] + 1)), (bz0 = Math.min(bz0, p[1] - 1)), (bz1 = Math.max(bz1, p[1] + 1));
+        const T: number[] = [];
+        for (let t = 0; t + 2 < kb.idx.length; t += 3) {
+          const xs = [0, 1, 2].map((c) => kb.pos[kb.idx[t + c] * 3]), zs = [0, 1, 2].map((c) => kb.pos[kb.idx[t + c] * 3 + 2]);
+          if (Math.max(...xs) < bx0 || Math.min(...xs) > bx1 || Math.max(...zs) < bz0 || Math.min(...zs) > bz1) continue;
+          T.push(t);
+        }
+        kerbY = (x: number, z: number, y: number) => {
+          for (const t of T) {
+            const P = kb.pos, a = kb.idx[t] * 3, b = kb.idx[t + 1] * 3, c = kb.idx[t + 2] * 3;
+            const d0 = (P[b + 2] - P[c + 2]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 2] - P[c + 2]);
+            if (Math.abs(d0) < 1e-9) continue;
+            const l1 = ((P[b + 2] - P[c + 2]) * (x - P[c]) + (P[c] - P[b]) * (z - P[c + 2])) / d0, l2 = ((P[c + 2] - P[a + 2]) * (x - P[c]) + (P[a] - P[c]) * (z - P[c + 2])) / d0, l3 = 1 - l1 - l2;
+            const h = l1 * P[a + 1] + l2 * P[b + 1] + l3 * P[c + 1];
+            if (l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6 && Math.abs(h - y) < 0.5) return h;
+          }
+          return NaN;
+        };
+        kerbAt = (x: number, z: number, y: number) => kerbY(x, z, y) === kerbY(x, z, y);
+        const both = (q: number) => {
+          const PL = Lc[q], PH = S.X[q].P, w = S.X[q].d || 1;
+          const u: XZ = [(PH[0] - PL[0]) / w, (PH[1] - PL[1]) / w];
+          const yl = (lowA ? R[q].ya : R[q].yb) + ROAD_LIFT, yh = S.X[q].y + ROAD_LIFT;
+          return kerbAt(PL[0] + u[0] * 0.12, PL[1] + u[1] * 0.12, yl) && kerbAt(PH[0] - u[0] * 0.12, PH[1] - u[1] * 0.12, yh);
+        };
+        for (let q = ie; q < last && last > ie; q++)
+          if (both(q) && both(q + 1)) {
+            ie = Math.min(R.length - 1, q + 1);
+            break;
+          }
+        // (All in the point's tile: the cut and the new pieces are made per
+        // tile, and the old island runs on over the tile's edge. Ended short
+        // of the edge, where the old kerb runs along both its sides, so the
+        // seam lies on the old island's body: ten noses reached 2 to 5 m
+        // over a tile's edge, as at 1796.6,1388.8 and 3042.5,-1002.6.)
+        const r0 = R[ic], tk = tileKey((r0.a[0] + r0.b[0]) / 2, (r0.a[1] + r0.b[1]) / 2);
+        const inTile = (q: number) => [Lc[q], S.X[q].P].every((p) => [-4, 4].every((dx) => [-4, 4].every((dz) => tileKey(p[0] + dx, p[1] + dz) === tk)));
+        let q = ic;
+        while (q < ie && inTile(q + 1)) q++;
+        if (q < ie) {
+          while (q > ic && !(both(q) && both(q - 1))) q--;
+          if (q - ic < 6) return ((noseWhy = 'old island crosses tiles near the point'), null);
+          ie = q;
+        }
+        // (The old island runs on past the seam, its kerb along both sides
+        // for 3 rows: a short island between a nose and a zebra crossing
+        // was redrawn into a blob over the crossing's end, 2366.0,406.3.)
+        for (let k = 1; k <= 3; k++) if (ie + k >= R.length || !both(ie + k)) return ((noseWhy = 'old island ends at the seam'), null);
+      }
+    }
+    // (On the old island's own ground, past its point: inset 0.25 m from
+    // each edge and down its middle, every row stands on the old kerb or
+    // grass. Ten noses grew past theirs: two islands drawn as one at
+    // -2874.9,3369.5, a square end over a zebra at -2127.5,3149.4, a
+    // bollard island stretched 8 m at -1214.1,-343.8.)
+    // (A ramp's point goes where the gap opens, ahead of the old island's,
+    // as at the TPE's nose N1: from the old island's first row there.)
+    let q0 = ic;
+    if (!level) while (q0 < ie && !oldAt((Lc[q0][0] + S.X[q0].P[0]) / 2, (Lc[q0][1] + S.X[q0].P[1]) / 2, (R[q0].ya + R[q0].yb) / 2 + ROAD_LIFT)) q0++;
+    for (let q = q0 + 2; q <= ie; q++) {
+      const PL = Lc[q], PH = S.X[q].P, w = S.X[q].d || 1;
+      if (w < 0.6) continue;
+      const u: XZ = [(PH[0] - PL[0]) / w, (PH[1] - PL[1]) / w];
+      const yl = (lowA ? R[q].ya : R[q].yb) + ROAD_LIFT, yh = S.X[q].y + ROAD_LIFT;
+      for (const [o, y] of [[0.25, yl], [w / 2, (yl + yh) / 2], [w - 0.25, yh]])
+        if (!oldAt(PL[0] + u[0] * o, PL[1] + u[1] * o, y)) return ((noseWhy = `not where the old island stood at ${(PL[0] + u[0] * o).toFixed(1)},${(PL[1] + u[1] * o).toFixed(1)}`), null);
+    }
+    const across = (q: number) => S.X[q];
+    const rows0 = R.slice(ic, ie + 1).map((r, q) => {
+      const PL = Lc[ic + q], h = across(ic + q), PH = h.P;
+      const w = h.d;
+      const u: XZ = [(PH[0] - PL[0]) / w, (PH[1] - PL[1]) / w];
+      return { s: r.s, sH: h.s, PL, PH, u, w, yl: (lowA ? r.ya : r.yb) + ROAD_LIFT, yh: h.y + ROAD_LIFT };
+    });
+    // Each road's edge as drawn: the rows' points (stripEdgeAt) lie up to
+    // 8 cm in from it here (1337.27,573.29 against the TPE's paving ending
+    // at 1337.25,573.20), and a kerb laid 3 cm over the rows' edge left a
+    // slit of ground between it and the road. Read off the roads' paving,
+    // where no wedge paves the island (beyond the old point); in front of
+    // that, the nearest such row's offset.
+    const rd = accs.get('road');
+    const rCell = new Map<number, number[]>();
+    let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+    for (const r of rows0) for (const p of [r.PL, r.PH]) (bx0 = Math.min(bx0, p[0] - 2)), (bx1 = Math.max(bx1, p[0] + 2)), (bz0 = Math.min(bz0, p[1] - 2)), (bz1 = Math.max(bz1, p[1] + 2));
+    if (rd)
+      for (let t = 0; t + 2 < rd.idx.length; t += 3) {
+        const I = [rd.idx[t] * 3, rd.idx[t + 1] * 3, rd.idx[t + 2] * 3], P = rd.pos;
+        const x0 = Math.min(...I.map((i) => P[i])), x1 = Math.max(...I.map((i) => P[i])), z0 = Math.min(...I.map((i) => P[i + 2])), z1 = Math.max(...I.map((i) => P[i + 2]));
+        if (x1 < bx0 || x0 > bx1 || z1 < bz0 || z0 > bz1) continue;
+        for (let i = Math.floor(x0); i <= Math.floor(x1); i++) for (let j = Math.floor(z0); j <= Math.floor(z1); j++) (rCell.get(i * 100003 + j) ?? rCell.set(i * 100003 + j, []).get(i * 100003 + j)!).push(t);
+      }
+    const roadYs = (x: number, z: number) => {
+      const out: number[] = [];
+      if (!rd) return out;
+      const P = rd.pos;
+      for (const t of rCell.get(Math.floor(x) * 100003 + Math.floor(z)) ?? []) {
+        const a = rd.idx[t] * 3, b = rd.idx[t + 1] * 3, c = rd.idx[t + 2] * 3;
+        const d0 = (P[b + 2] - P[c + 2]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 2] - P[c + 2]);
+        if (Math.abs(d0) < 1e-9) continue;
+        const l1 = ((P[b + 2] - P[c + 2]) * (x - P[c]) + (P[c] - P[b]) * (z - P[c + 2])) / d0, l2 = ((P[c + 2] - P[a + 2]) * (x - P[c]) + (P[a] - P[c]) * (z - P[c + 2])) / d0, l3 = 1 - l1 - l2;
+        if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+        out.push(l1 * P[a + 1] + l2 * P[b + 1] + l3 * P[c + 1]);
+      }
+      return out;
+    };
+    const atP = (p: XZ, u: XZ, o: number): XZ => [p[0] + u[0] * o, p[1] + u[1] * o];
+    const onRoad = (p: XZ, y: number) => roadYs(p[0], p[1]).some((v) => Math.abs(v - y) < 0.04);
+    /** How far out (along `out`) from P the road at height y begins, or null where a wedge paves the island. */
+    const edgeOff = (P: XZ, out: XZ, y: number, w: number) => {
+      if (roadYs(...atP(P, out, -Math.min(0.15, w / 3))).length) return null;
+      for (let o = -0.12; o <= 0.2; o += 0.005) {
+        if (!onRoad(atP(P, out, o), y)) continue;
+        let all = true;
+        for (let o2 = o; o2 <= 0.3; o2 += 0.02) if (!onRoad(atP(P, out, o2), y)) all = false;
+        if (all) return o;
+      }
+      return null;
+    };
+    const dL = rows0.map((r) => edgeOff(r.PL, [-r.u[0], -r.u[1]], r.yl, r.w));
+    const dH = rows0.map((r) => edgeOff(r.PH, r.u, r.yh, r.w));
+    const fill = (D: (number | null)[]) => {
+      const got = D.map((v, q) => [v, q] as const).filter(([v]) => v !== null) as [number, number][];
+      if (!got.length) return D.map(() => 0);
+      const raw = D.map((v, q) => v ?? got.reduce((b, g) => (Math.abs(g[1] - q) < Math.abs(b[1] - q) ? g : b))[0]);
+      // (Eased over five rows: one row's read is a few millimetres either way.)
+      return raw.map((_, q) => {
+        const w5 = raw.slice(Math.max(0, q - 2), q + 3).sort((a, b) => a - b);
+        return w5[Math.floor(w5.length / 2)];
+      });
+    };
+    const fL = fill(dL), fH = fill(dH);
+    let seamKerb: number[] = [];
+    let kTopL = NaN, kTopH = NaN;
+    // (Each kerb's top from the lip in (the lip is 0.03 more), row by row: eased onto the old island's at the far end.)
+    const kwL = rows0.map(() => 0.35), kwH = rows0.map(() => 0.36);
+    // (At the far end, onto the old island's own kerbs: an island drawn on
+    // its own at a level gore stands a few centimetres out past the roads'
+    // edges, and runs at its own slant, and the new one met it with a step
+    // in both kerbs and a jog in the yellow line, -1888.5,3553.6. Each old
+    // kerb's outer edge read 0.1 to 1 m on past the far row, where it
+    // stays, as a line; the new kerb's edge eased onto that line over the
+    // last 6 m, so the two run on as one, and its width onto the old one's.)
+    {
+      const e = rows0[rows0.length - 1], e1 = rows0[rows0.length - 2];
+      const tx = e.PL[0] + e.PH[0] - e1.PL[0] - e1.PH[0], tz = e.PL[1] + e.PH[1] - e1.PL[1] - e1.PH[1], tl = Math.hypot(tx, tz);
+      const T: XZ = [tx / tl, tz / tl];
+      const outer = (P: XZ, out: XZ, y: number) => {
+        for (let o = 0.4; o >= -0.4; o -= 0.005) if (kerbAt(P[0] + out[0] * o, P[1] + out[1] * o, y)) return o;
+        return NaN;
+      };
+      const inner = (P: XZ, out: XZ, y: number, o0: number) => {
+        for (let o = o0; o >= o0 - 0.8; o -= 0.005) if (!kerbAt(P[0] + out[0] * o, P[1] + out[1] * o, y)) return o;
+        return NaN;
+      };
+      const side = (P: XZ, out: XZ, y: number) => {
+        const pts: XZ[] = [], ws: number[] = [], tops: number[] = [];
+        for (const dd of [0.1, 0.3, 0.6, 1.0]) {
+          const Q: XZ = [P[0] + T[0] * dd, P[1] + T[1] * dd];
+          const o = outer(Q, out, y);
+          if (o !== o) continue;
+          pts.push([Q[0] + out[0] * o, Q[1] + out[1] * o]);
+          const i = inner(Q, out, y, o);
+          if (i === i) {
+            ws.push(o - i);
+            // (Its top's height over the road, across its middle.)
+            const h = kerbY(Q[0] + out[0] * (o + i) / 2, Q[1] + out[1] * (o + i) / 2, y);
+            if (h === h && dd <= 0.3) tops.push(h - y);
+          }
+        }
+        if (pts.length < 2) return null;
+        ws.sort((p, q) => p - q);
+        return { A: pts[0], B: pts[pts.length - 1], w: ws.length ? ws[Math.floor(ws.length / 2)] : NaN, top: tops.length ? tops.reduce((p, q) => p + q) / tops.length : NaN };
+      };
+      /** Where the line A-B crosses the line from P along out: how far out. */
+      const cross = (P: XZ, out: XZ, A: XZ, B: XZ) => {
+        const dx = B[0] - A[0], dz = B[1] - A[1];
+        const den = out[0] * dz - out[1] * dx;
+        if (Math.abs(den) < 1e-6) return NaN;
+        return ((A[0] - P[0]) * dz - (A[1] - P[1]) * dx) / den;
+      };
+      const gL = side(e.PL, [-e.u[0], -e.u[1]], e.yl), gH = side(e.PH, e.u, e.yh);
+      const sE0 = e.s;
+      rows0.forEach((r, q) => {
+        const t = smoothstep(sE0 - 6, sE0, r.s);
+        if (!t) return;
+        if (gL) {
+          const o = cross(r.PL, [-r.u[0], -r.u[1]], gL.A, gL.B);
+          // (Never in past where the road's paving begins: there the kerb
+          // drew back off the road and left a slit of ground 2 to 5 cm wide
+          // beside it, -1358.6,3336.7.)
+          if (o === o && Math.abs(o - 0.03 - fL[q]) < 0.3) fL[q] = lerp(fL[q], Math.max(o - 0.03, fL[q] - 0.02), t);
+          if (gL.w > 0.2 && gL.w < 0.5) kwL[q] = lerp(kwL[q], gL.w - 0.03, t);
+        }
+        if (gH) {
+          const o = cross(r.PH, r.u, gH.A, gH.B);
+          if (o === o && Math.abs(o - 0.03 - fH[q]) < 0.3) fH[q] = lerp(fH[q], Math.max(o - 0.03, fH[q] - 0.02), t);
+          if (gH.w > 0.2 && gH.w < 0.5) kwH[q] = lerp(kwH[q], gH.w - 0.03, t);
+        }
+      });
+      seamKerb = [gL?.w ?? NaN, gH?.w ?? NaN, fL[fL.length - 1], fH[fH.length - 1]].map((v) => +v.toFixed(3));
+      kTopL = gL?.top ?? NaN;
+      kTopH = gH?.top ?? NaN;
+    }
+    const rows = rows0.map((r, q) => {
+      const PL = atP(r.PL, r.u, -fL[q]), PH = atP(r.PH, r.u, fH[q]);
+      return { ...r, PL, PH, w: r.w + fL[q] + fH[q] };
+    });
+    // (Each kerb's lip over its road: 3 cm, or out to where the road's
+    // paving begins between two rows, up to 10 cm. The rows read the
+    // paving's edge at each row only, eased over five; between two, a
+    // slip road's edge bowed 4.5 cm out past the rows' line, and a slit
+    // 1.5 cm wide showed the ground between the kerb and the road at
+    // -2959.5,-857.3.)
+    const lipOf = (H: boolean) => {
+      const lip = rows.map(() => 0.03);
+      for (let q = 0; q + 1 < rows.length; q++) {
+        const a = rows[q], b = rows[q + 1];
+        for (let t = 0.1; t < 0.95; t += 0.1) {
+          const A = H ? a.PH : a.PL, B = H ? b.PH : b.PL;
+          const P: XZ = [lerp(A[0], B[0], t), lerp(A[1], B[1], t)];
+          const u0: XZ = [lerp(a.u[0], b.u[0], t), lerp(a.u[1], b.u[1], t)], ul = Math.hypot(u0[0], u0[1]) || 1;
+          const out: XZ = H ? [u0[0] / ul, u0[1] / ul] : [-u0[0] / ul, -u0[1] / ul];
+          const y = lerp(H ? a.yh : a.yl, H ? b.yh : b.yl, t);
+          if (onRoad(atP(P, out, 0.025), y)) continue;
+          for (let o = 0.03; o <= 0.1; o += 0.005)
+            if (onRoad(atP(P, out, o), y)) {
+              lip[q] = Math.max(lip[q], o + 0.005);
+              lip[q + 1] = Math.max(lip[q + 1], o + 0.005);
+              break;
+            }
+        }
+      }
+      return lip;
+    };
+    const lipL = lipOf(false), lipH = lipOf(true);
+    const edgeInfo = { seamKerb, dL: dL.map((v) => (v === null ? null : +v.toFixed(3))), dH: dH.map((v) => (v === null ? null : +v.toFixed(3))) };
+    // (Where the roads stand apart in height at the point, the point's top
+    // is level with the higher road's kerb, and the lower kerb eases down to
+    // its own road over 5 m: the kerb beside the lower road stands up to
+    // 15 cm there, and neither road steps down onto the island. Nine ramp
+    // noses stood 4 to 11 cm apart at their points, as at -441.6,-121.4.
+    // Past 12 cm, a fallback: the old pieces stay.)
+    const dTip = rows[0].yh - rows[0].yl;
+    if (Math.abs(dTip) > 0.12) return ((noseWhy = `not level at the point: ${dTip.toFixed(3)}`), null);
+    const tilt = Math.abs(dTip) > 0.03;
+    const n = rows.length, sC = rows[0].s, sE = rows[n - 1].s;
+    const at = (p: XZ, u: XZ, o: number): XZ => [p[0] + u[0] * o, p[1] + u[1] * o];
+    // The cross-section at each row.
+    // (Each kerb's foot: the road as drawn just past its lip, or the
+    // road's plan where that lies higher. The rows' heights are the plans,
+    // and on a hill the drawn strip beside them stood up to 1.8 cm higher,
+    // the kerb only 1.0 to 1.2 cm over it, at -212.5,2710.0, 879.6,2056.4
+    // and 845.3,1717.2.)
+    const drawnAt = (P: XZ, out: XZ, lip: number, y: number) => {
+      const ys = roadYs(...atP(P, out, lip + 0.06)).filter((v) => Math.abs(v - y) < 0.1);
+      return ys.length ? Math.max(y, ...ys) : y;
+    };
+    const baseL = rows.map((r, q) => drawnAt(r.PL, [-r.u[0], -r.u[1]], lipL[q], r.yl));
+    const baseH = rows.map((r, q) => drawnAt(r.PH, r.u, lipH[q], r.yh));
+    // (The old kerbs' tops were read over the far row's plan: over its
+    // foot, so the kerb meets them at their own height.)
+    const kTopLf = kTopL + rows[rows.length - 1].yl - baseL[rows.length - 1];
+    const kTopHf = kTopH + rows[rows.length - 1].yh - baseH[rows.length - 1];
+    const X = rows.map((r, q) => {
+      const two = kwL[q] + kwH[q], bL = r.w >= two ? kwL[q] : r.w / 2, bH = r.w >= two ? kwH[q] : r.w / 2;
+      const ease = Math.max(0, 1 - (r.s - sC) / 5);
+      // (And at the far end onto the old kerbs' own tops, over the last 6
+      // m: those stand 1 to 5 cm off 3 cm over their roads, and the two
+      // kerbs met with a step, -1879.1,3553.4 and -901.1,2113.7.)
+      const gS = smoothstep(sE - 6, sE, r.s);
+      const kL = kTopLf === kTopLf ? gS * Math.max(-0.06, Math.min(0.06, kTopLf - 0.03)) : 0;
+      const kH = kTopHf === kTopHf ? gS * Math.max(-0.06, Math.min(0.06, kTopHf - 0.03)) : 0;
+      // (At the point both kerbs stand 3 cm over the higher road, the
+      // lower one easing down to 3 cm over its own over 5 m. Met at the
+      // lower road's kerb height, the point stood only 0.8 to 1.9 cm over
+      // the higher road where the two lie 1 to 3 cm apart, at 25 points:
+      // 839.3,1711.3, 191.7,-326.3, -2956.6,-856.9.)
+      const TL = baseL[q] + 0.03 + kL + Math.max(0, dTip) * ease;
+      // (On a level nose each kerb on its own road, the grass a bank
+      // between: where the roads cross over in height along it, the higher
+      // kerb held up to the lower's height stood 10 cm over its road,
+      // -1879.1,3553.4. Both still meet at the point, the one eased onto the
+      // other over 5 m: a 2.5 cm step round it at 191.9,-326.)
+      const yh = baseH[q];
+      const TH = level
+        ? yh + 0.03 + kH + Math.max(0, -dTip) * ease
+        : tilt
+          ? Math.max(TL, yh + 0.03 + kH + Math.max(0, -dTip) * ease)
+          : Math.max(TL, yh + 0.03 + kH - Math.max(0, dTip) * ease);
+      // (At the point the two kerbs are one, round it: one height.)
+      const THp = q === 0 ? Math.max(TL, TH) : TH;
+      const TLp = q === 0 ? THp : TL;
+      const FT = Math.max(THp, r.yh + parapetTop(r.yh - r.yl));
+      return { ...r, bL, bH, TL: TLp, TH: THp, FT, OL: at(r.PL, r.u, -lipL[q]), QL: at(r.PL, r.u, bL), QH: at(r.PH, r.u, -bH), OH: at(r.PH, r.u, lipH[q]), m: r.w - bL - bH };
+    });
+    // The point: a half disc on the first row, its centre half way across.
+    const c0 = X[0], r0 = c0.w / 2;
+    const C: XZ = [(c0.PL[0] + c0.PH[0]) / 2, (c0.PL[1] + c0.PH[1]) / 2];
+    const nx = rows[1].PL[0] + rows[1].PH[0] - c0.PL[0] - c0.PH[0], nz = rows[1].PL[1] + rows[1].PH[1] - c0.PL[1] - c0.PH[1], nl = Math.hypot(nx, nz);
+    const T: XZ = [nx / nl, nz / nl];
+    const ARC = 16;
+    const arcAt = (rad: number, q: number): XZ => {
+      const th = (Math.PI * q) / ARC;
+      return [C[0] - rad * Math.cos(th) * c0.u[0] - rad * Math.sin(th) * T[0], C[1] - rad * Math.cos(th) * c0.u[1] - rad * Math.sin(th) * T[1]];
+    };
+    const disc = (rad: number) => nosePiece([...Array(ARC + 1).keys()].map((q) => arcAt(rad, q)));
+    const road: NosePiece[] = [disc(r0)], zone: NosePiece[] = [disc(r0 + NOSE_PAD)];
+    for (let q = 0; q + 1 < n; q++) {
+      const a = X[q], b = X[q + 1];
+      road.push(nosePiece([a.PL, b.PL, b.PH, a.PH]));
+      zone.push(nosePiece([at(a.PL, a.u, -NOSE_PAD), at(b.PL, b.u, -NOSE_PAD), at(b.PH, b.u, NOSE_PAD), at(a.PH, a.u, NOSE_PAD)]));
+    }
+    // (Only where an island stands already: two roads drawn as one, a
+    // two-way street with a dashed line down its middle, have none, and a
+    // new one stood in its lanes, -1612,1142.)
+    {
+      const kb = accs.get('kerb');
+      let had = false;
+      if (kb)
+        for (let t = 0; t + 2 < kb.idx.length && !had; t += 3) {
+          const I = [kb.idx[t], kb.idx[t + 1], kb.idx[t + 2]];
+          const cx = (kb.pos[I[0] * 3] + kb.pos[I[1] * 3] + kb.pos[I[2] * 3]) / 3, cz = (kb.pos[I[0] * 3 + 2] + kb.pos[I[1] * 3 + 2] + kb.pos[I[2] * 3 + 2]) / 3;
+          if (road.some((c) => c.hp.every((h) => h[0] * cx + h[1] * cz + h[2] < 0))) had = true;
+        }
+      if (!had) return ((noseWhy = 'no old island in this tile'), null);
+      // (Nor over lane lines: there the two roads are drawn as one, their
+      // lanes marked, and an island ran down the middle of them.)
+      const wt = accs.get('white');
+      if (wt)
+        for (let t = 0; t + 2 < wt.idx.length; t += 3) {
+          const I = [wt.idx[t], wt.idx[t + 1], wt.idx[t + 2]];
+          const cx = (wt.pos[I[0] * 3] + wt.pos[I[1] * 3] + wt.pos[I[2] * 3]) / 3, cz = (wt.pos[I[0] * 3 + 2] + wt.pos[I[1] * 3 + 2] + wt.pos[I[2] * 3 + 2]) / 3;
+          if (road.some((c) => c.hp.every((h) => h[0] * cx + h[1] * cz + h[2] < -0.05))) return ((noseWhy = 'lane lines where the island would be'), null);
+        }
+    }
+    // The old verge's grass across the far row, just past it (f 0 at the wall, 1 at the lower kerb).
+    // (Six across: with three, the old grass's mound between the samples
+    // stood up to 1.5 cm off the new straight runs at the seam, -410.4,-97.1.)
+    const FS = [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1];
+    const lw = accs.get('lawn');
+    const e = X[n - 1], e1 = X[n - 2];
+    const tx = e.PL[0] + e.PH[0] - e1.PL[0] - e1.PH[0], tz = e.PL[1] + e.PH[1] - e1.PL[1] - e1.PH[1], tl = Math.hypot(tx, tz);
+    const Te: XZ = [tx / tl, tz / tl];
+    const lawnAt = (p: XZ) => {
+      let best = NaN;
+      if (lw)
+        for (let t = 0; t + 2 < lw.idx.length; t += 3) {
+          const A = lw.idx[t] * 3, B = lw.idx[t + 1] * 3, D = lw.idx[t + 2] * 3, P = lw.pos;
+          const d0 = (P[B + 2] - P[D + 2]) * (P[A] - P[D]) + (P[D] - P[B]) * (P[A + 2] - P[D + 2]);
+          if (Math.abs(d0) < 1e-9) continue;
+          const l1 = ((P[B + 2] - P[D + 2]) * (p[0] - P[D]) + (P[D] - P[B]) * (p[1] - P[D + 2])) / d0;
+          const l2 = ((P[D + 2] - P[A + 2]) * (p[0] - P[D]) + (P[A] - P[D]) * (p[1] - P[D + 2])) / d0;
+          const l3 = 1 - l1 - l2;
+          if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+          const y = l1 * P[A + 1] + l2 * P[B + 1] + l3 * P[D + 1];
+          if (!(y <= best)) best = y;
+        }
+      return best;
+    };
+    const seamAt = (f: number, o: number) => lawnAt(at(at(e.QH, e.u, -(e.m - 0.02) * f - 0.01 * (1 - f)), Te, o));
+    const seamLawn = FS.map((f) => seamAt(f, 0.05));
+    // The island's top between the kerbs at fraction f across (0 at the wall).
+    // (On a level nose, a bank from one kerb's top to the other's, as the
+    // old islands lie: the two kerbs stand up to 25 cm apart there, and a
+    // flat top at the lower one's height with a wall up to the higher read
+    // as a step in the grass against the old island's slope at the seam,
+    // 1813.0,2043.3.)
+    const baseY = (q: number, f: number) => (level ? lerp(X[q].TH, X[q].TL, f) : X[q].TL);
+    // (Eased onto the old grass over the last 6 m by its height over the
+    // top at the seam, not by its height: on a slope the old grass's one
+    // height pulled the rows before it 10 cm under their kerbs, 1816.0,2041.2.
+    // Up as well as down in the middle, to the old island's mound, at its
+    // edges no higher than the kerb beside it.)
+    // (Where the old grass at an edge stands well over the kerb top the new
+    // edge holds to, the old island rose from its kerb with a face, and the
+    // new grass met it with a step of 8 cm, -2677.4,-2347.5 (17 cm over):
+    // the old pieces stay. Up to 10 cm the new island still meets it better
+    // than the old one, as near 1855.3,1874.9 (7.5 cm).)
+    for (const i of [0, FS.length - 1]) {
+      const over = seamLawn[i] - baseY(n - 1, FS[i]);
+      if (over > 0.1) return ((noseWhy = `old grass ${over.toFixed(3)} over its kerb at the seam`), null);
+    }
+    const midY = (q: number, f: number) => {
+      const old = seamLawn[FS.indexOf(f)];
+      const y = baseY(q, f);
+      if (old !== old) return y;
+      const off = old - baseY(n - 1, f);
+      return y + smoothstep(sE - 6, sE, X[q].s) * (f > 0 && f < 1 ? Math.min(off, 0.5) : Math.min(off, 0));
+    };
+    // (And its slope at the seam onto the old one's, over the last 3 m in
+    // short strips: an old island's grass falling 35% past the seam met the
+    // new grass's level run with a crease of 4 cm, -3496.2,3277.2. With u
+    // back from the seam, -u(1-u/L)^2 is 0 at both ends, level at L and
+    // rising 1 per metre at the seam; over less than 2 m the bend itself
+    // read as a crease. At its edges only ever down, under the kerbs.)
+    const BEND = Math.min(3, sE - sC - 2);
+    const seamSlope = FS.map((f, i) => Math.max(-0.5, Math.min(0.5, (seamAt(f, 0.35) - seamLawn[i]) / 0.3)));
+    const bendAt = (s: number, f: number) => {
+      const i = FS.indexOf(f), g0 = seamSlope[i], u = sE - s;
+      if (!(g0 === g0) || seamLawn[i] !== seamLawn[i] || u >= BEND || BEND <= 0) return 0;
+      const b = (g0 - (midY(n - 1, f) - midY(n - 2, f)) / (X[n - 1].s - X[n - 2].s)) * -u * (1 - u / BEND) ** 2;
+      return f > 0 && f < 1 ? b : Math.min(b, 0);
+    };
+    // (Where the old grass falls away steeply past the seam, matching its
+    // slope raised a mound in the new grass: 8 to 13 cm over the kerbs
+    // beside it, then 20 cm under them at the seam, nose 348 at
+    // -3496.4,3276.9, the old island's grass there falling 35% from its
+    // paved break. A bend's rise is at most 4/27 of BEND times the slope it
+    // makes up; over 3 cm, the old pieces stay.)
+    for (let i = 1; i + 1 < FS.length; i++) {
+      const g0 = seamSlope[i];
+      if (!(g0 === g0) || seamLawn[i] !== seamLawn[i] || BEND <= 0) continue;
+      const rise = -(g0 - (midY(n - 1, FS[i]) - midY(n - 2, FS[i])) / (X[n - 1].s - X[n - 2].s)) * (4 / 27) * BEND;
+      if (rise > 0.03) return ((noseWhy = `old grass falls ${(-g0 * 100).toFixed(0)}% past the seam: a ${(rise * 100).toFixed(0)} cm mound`), null);
+    }
+    const add = new Map<AccKey, Acc>();
+    const A = (k: AccKey) => add.get(k) ?? add.set(k, new Acc()).get(k)!;
+    const surf = new Acc();
+    const col = new THREE.Color();
+    /** A quad a0 b0 b1 a1 (each [x, y, z]) into acc k, facing up (or as given, for faces). */
+    const quad = (k: AccKey, P: number[][], up = true, keep = false) => {
+      const a = A(k);
+      const b = a.pos.length / 3;
+      // (Grass lit by its own slope, as the verge's sheet beyond is: lit as
+      // level, the eased part showed lighter than the verge it meets.)
+      let gx = 0, gy = 1, gz = 0;
+      if (k === 'lawn') {
+        const d1 = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]], d2 = [P[P.length - 1][0] - P[1][0], P[P.length - 1][1] - P[1][1], P[P.length - 1][2] - P[1][2]];
+        (gx = d1[1] * d2[2] - d1[2] * d2[1]), (gy = d1[2] * d2[0] - d1[0] * d2[2]), (gz = d1[0] * d2[1] - d1[1] * d2[0]);
+        const l = Math.hypot(gx, gy, gz) * Math.sign(gy || 1) || 1;
+        (gx /= l), (gy /= l), (gz /= l);
+      }
+      for (const p of P) {
+        a.pos.push(p[0], p[1], p[2]);
+        a.uv.push(k === 'lawn' ? p[0] / DETAIL_M : p[0] / 6, k === 'lawn' ? p[2] / DETAIL_M : p[2] / 6);
+        if (k === 'lawn') {
+          lawnColour(p[0], p[2], col);
+          const sh = 0.9 + 0.2 * valueNoise(p[0] / 3.3, p[2] / 3.3, SEED + 11);
+          a.col.push(col.r * sh, col.g * sh, col.b * sh);
+          a.nrm.push(gx, gy, gz);
+        }
+      }
+      const tris = P.length === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]];
+      for (const [u, v, w] of tris)
+        if (up) faceUp(a, b + u, b + v, b + w);
+        else a.idx.push(b + u, b + v, b + w);
+      if (keep) {
+        const sb = surf.pos.length / 3;
+        for (const p of P) surf.pos.push(p[0], p[1], p[2]), surf.uv.push(0, 0);
+        for (const [u, v, w] of tris) up ? faceUp(surf, sb + u, sb + v, sb + w) : surf.idx.push(sb + u, sb + v, sb + w);
+      }
+    };
+    const face = (k: AccKey, p: XZ, q: XZ, y0p: number, y1p: number, y0q: number, y1q: number, keep = false, only = false) => {
+      if (Math.max(y1p - y0p, y1q - y0q) < 0.002) return;
+      const P = [[p[0], y0p, p[1]], [q[0], y0q, q[1]], [q[0], y1q, q[1]], [p[0], y1p, p[1]]];
+      if (!only) return quad(k, P, false, keep);
+      const sb = surf.pos.length / 3;
+      for (const v of P) surf.pos.push(v[0], v[1], v[2]), surf.uv.push(0, 0);
+      surf.idx.push(sb, sb + 1, sb + 2, sb, sb + 2, sb + 3);
+    };
+    // The point: its top, and its kerb's face round it.
+    for (let q = 0; q < ARC; q++) {
+      const p = arcAt(r0 + 0.03, q), r = arcAt(r0 + 0.03, q + 1);
+      quad('kerb', [[C[0], c0.TL, C[1]], [p[0], c0.TL, p[1]], [r[0], c0.TL, r[1]]], true, true);
+      const yr = (k: number) => lerp(c0.yl, c0.yh, (1 - Math.cos((Math.PI * k) / ARC)) / 2) - 0.05;
+      face('kerbSide', p, r, yr(q), c0.TL, yr(q + 1), c0.TL);
+    }
+    const isLawn: boolean[] = [];
+    for (let q = 0; q + 1 < n; q++) {
+      const a = X[q], b = X[q + 1];
+      // The kerbs along each road, and their faces down to the road.
+      quad('kerb', [[a.OL[0], a.TL, a.OL[1]], [b.OL[0], b.TL, b.OL[1]], [b.QL[0], b.TL, b.QL[1]], [a.QL[0], a.TL, a.QL[1]]], true, true);
+      quad('kerb', [[a.QH[0], a.TH, a.QH[1]], [b.QH[0], b.TH, b.QH[1]], [b.OH[0], b.TH, b.OH[1]], [a.OH[0], a.TH, a.OH[1]]], true, true);
+      face('kerbSide', a.OL, b.OL, a.yl - 0.05, a.TL, b.yl - 0.05, b.TL);
+      face('kerbSide', a.OH, b.OH, a.yh - 0.05, a.TH, b.yh - 0.05, b.TH);
+      // The top between them: grass where the island is 1.5 m across kerb
+      // to kerb, kerb-top paving where narrower. (A strip of grass between
+      // kerbs with the roads under 1.4 m apart is a sliver, the sliver
+      // check's rule; at 0.5 m across, grass ran on to 1.32 m wide behind
+      // nose 150's point, -417.8,-102.3, the user's call on 5 Dec: paved.)
+      // (But where its two kerbs stand at different heights the top between
+      // them is a bank: paved, it tilted up to 1 in 4 across, a kerb top
+      // no one could stand on, nose 149 at 1359.9,594.6. Grass there, as
+      // before: kerb-top paving only where it lies within 1 in 20 across.
+      // Along a hill it falls with the road, as every kerb does; grass
+      // there brought back 5 slivers, nose 404 at 868.7,1733.4.)
+      const across = (r: number) => Math.abs(midY(r, 0) - midY(r, 1)) / Math.max(0.05, X[r].m);
+      const lawn = Math.min(a.m, b.m) >= 0.5 && (Math.min(a.w, b.w) >= 1.5 || Math.max(across(q), across(q + 1)) > 0.05);
+      // (Spans within the bend in eight strips.)
+      const K = sE - a.s < BEND ? 8 : 1;
+      const pt = (t: number, g: number): XZ => [lerp(lerp(a.QH[0], a.QL[0], g), lerp(b.QH[0], b.QL[0], g), t), lerp(lerp(a.QH[1], a.QL[1], g), lerp(b.QH[1], b.QL[1], g), t)];
+      const yt = (t: number, g: number) => lerp(midY(q, g), midY(q + 1, g), t) + bendAt(lerp(a.s, b.s, t), g);
+      // (Where the grass begins it ends round, its edge following the
+      // kerbs' curve, not cut square across: the reviewer's ask on 5 Dec.
+      // ts(g): how far along this span, at g across, the paving gives way.)
+      const first = lawn && (q === 0 || !isLawn[q - 1]);
+      const spanL = Math.max(0.05, b.s - a.s);
+      const R = Math.min(b.m / 2, spanL * 0.9);
+      const ts = (g: number) => {
+        if (!first) return lawn ? 0 : 1;
+        const x = Math.min(R, Math.abs(g - 0.5) * b.m);
+        return Math.min(0.95, (R - Math.sqrt(R * R - x * x)) / spanL);
+      };
+      isLawn[q] = lawn;
+      for (let k = 0; k < K; k++) {
+        const t0 = k / K, t1 = (k + 1) / K;
+        for (let f = 0; f + 1 < FS.length; f++) {
+          const g0 = FS[f], g1 = FS[f + 1];
+          const s0 = Math.min(t1, Math.max(t0, ts(g0))), s1 = Math.min(t1, Math.max(t0, ts(g1)));
+          const piece = (k2: AccKey, a0: number, a1: number, b0: number, b1: number) => {
+            if (a1 - a0 < 1e-6 && b1 - b0 < 1e-6) return;
+            // (A side with no length is one corner: a triangle.)
+            const C4: [number, number][] = [[a0, g0], [a1, g0], [b1, g1], [b0, g1]];
+            const P = C4.filter((_, i) => !(i === 1 && a1 - a0 < 1e-6) && !(i === 3 && b1 - b0 < 1e-6)).map(([t, g]) => {
+              const Q = pt(t, g);
+              return [Q[0], yt(t, g), Q[1]];
+            });
+            quad(k2, P, true, true);
+          };
+          piece('kerb', t0, s0, t0, s1);
+          piece('lawn', s0, t1, s1, t1);
+        }
+        // (The lower kerb's inner face, where the grass lies under it.)
+        face('kerbSide', pt(t0, 1), pt(t1, 1), yt(t0, 1) - 0.01, lerp(a.TL, b.TL, t0), yt(t1, 1) - 0.01, lerp(a.TL, b.TL, t1));
+      }
+      // The higher road's wall, from the island's top to its kerb, and its parapet.
+      // (Down to the ground under the island, as the road's own wall beyond
+      // goes, rule S3: stopped at the island's top, it stood on the island
+      // as a parapet would, 1356.1,591.)
+      const foot = (x: typeof a, q2: number) => Math.min(midY(q2, 0) - 0.02, heightAt(x.QH[0], x.QH[1]) - 0.3);
+      // (None where it stands no higher than the island's top: all of it
+      // then lies under the island, unseen, and its ends stood as square
+      // stubs by the wall-end check's reading, 0.3 to 0.44 m over the
+      // ground beneath, -210.4,2712.6 and 8 more. Rule S3 asks a wall only
+      // where it stands over the kerb.)
+      if (a.FT - midY(q, 0) < 0.02 && b.FT - midY(q + 1, 0) < 0.02) continue;
+      face('deck', a.QH, b.QH, foot(a, q), a.FT, foot(b, q + 1), b.FT);
+      // (Its collider from the island's top up: see noseOver.)
+      face('deck', a.QH, b.QH, midY(q, 0) - 0.02, a.FT, midY(q + 1, 0) - 0.02, b.FT, true, true);
+    }
+    // The yellow line, 0.35 m out from the island all round.
+    const line: [number, number, number][] = [];
+    // (At the seam it is welded onto each road's own edge line: that line
+    // keeps its pieces whole there, those inside the island gone, the rest
+    // kept, and the island's line ends on the last one's end. Met at
+    // 0.35 m from the edge and cut across, the two jumped 7 cm sideways at
+    // 1359.6,596.1: the road's line runs a few cm off that.)
+    const yw = accs.get('yellow');
+    const weldWhy: string[] = [];
+    const weldAt = (P: XZ, dir: number) => {
+      const S = at(P, e.u, 0.35 * dir);
+      if (!yw) return null;
+      let best: { v: number; al: number; ac: number } | null = null;
+      const vs: { v: number; al: number; ac: number }[] = [];
+      for (let t = 0; t + 2 < yw.idx.length; t += 3) {
+        const I = [yw.idx[t], yw.idx[t + 1], yw.idx[t + 2]];
+        // (Out to 15 m, from pieces with any corner that near: the old line's
+        // pieces run up to 12 m long on a straight, and one with a corner in
+        // the island goes whole, so the line's cut end stood 1.6 to 12 m past
+        // the seam and the new one stopped short of it, a gap at
+        // -1149.6,2753.4. The new line runs straight on to it, as the old
+        // piece it stands for did.)
+        if (I.every((i) => Math.hypot(yw.pos[i * 3] - S[0], yw.pos[i * 3 + 2] - S[1]) > 15)) continue;
+        // (As noseCut keeps them: no corner in the island.)
+        if (I.some((i) => zone.some((c) => c.hp.every((h) => h[0] * yw.pos[i * 3] + h[1] * yw.pos[i * 3 + 2] + h[2] < 1e-4)))) continue;
+        for (const v of I) {
+          const dx = yw.pos[v * 3] - S[0], dz = yw.pos[v * 3 + 2] - S[1];
+          if (Math.hypot(dx, dz) > 15) continue;
+          const w = { v, al: dx * Te[0] + dz * Te[1], ac: (dx * e.u[0] + dz * e.u[1]) * dir };
+          // (Up to 0.6 m to the side: where the old line stood further out
+          // than the new one's 0.35 m, 0.44 m at -3066.1,-1964.0, none was
+          // found and the line broke. And on ahead of the seam, not behind.)
+          if (Math.abs(w.ac) > 0.6 || w.al < -1) continue;
+          vs.push(w);
+          if (!best || w.al < best.al) best = w;
+        }
+      }
+      if (!best) return (weldWhy.push(`none ${vs.length} at ${S.map((v) => v.toFixed(1))} tris ${yw.idx.length / 3}`), null);
+      const b0 = best;
+      const mate = vs.filter((w) => w.v !== b0.v && Math.abs(w.al - b0.al) < 0.08 && Math.abs(w.ac - b0.ac) > 0.1 && Math.abs(w.ac - b0.ac) < 0.2).sort((p, q) => p.al - q.al)[0];
+      if (!mate || b0.al > 14) return (weldWhy.push(`${mate ? 'far' : 'no mate'} al ${b0.al.toFixed(2)} ac ${b0.ac.toFixed(2)} ${vs.map((w) => w.al.toFixed(2) + '/' + w.ac.toFixed(2)).slice(0, 12).join(' ')}`), null);
+      weldWhy.push(`ok ${b0.al.toFixed(2)} ${b0.ac.toFixed(2)}`);
+      const V = (i: number) => [yw.pos[i * 3], yw.pos[i * 3 + 1], yw.pos[i * 3 + 2]];
+      const A3 = V(b0.v), B3 = V(mate.v);
+      return { S, al: (b0.al + mate.al) / 2, A3, B3, mid: [(A3[0] + B3[0]) / 2, (A3[1] + B3[1]) / 2, (A3[2] + B3[2]) / 2] as [number, number, number] };
+    };
+    // (Only where the old pieces had one: roads with no edge lines have no
+    // yellow round their islands, and the new line hung at its ends over
+    // bare road, -910.5,2114.9.)
+    let hadYellow = false;
+    if (yw)
+      for (let t = 0; t + 2 < yw.idx.length && !hadYellow; t += 3) {
+        const I = [yw.idx[t], yw.idx[t + 1], yw.idx[t + 2]];
+        const cx = (yw.pos[I[0] * 3] + yw.pos[I[1] * 3] + yw.pos[I[2] * 3]) / 3, cz = (yw.pos[I[0] * 3 + 2] + yw.pos[I[1] * 3 + 2] + yw.pos[I[2] * 3 + 2]) / 3;
+        if (zone.some((c) => c.hp.every((h) => h[0] * cx + h[1] * cz + h[2] < 0))) hadYellow = true;
+      }
+    const wL = hadYellow ? weldAt(e.PL, -1) : null, wH = hadYellow ? weldAt(e.PH, 1) : null;
+    const pastWeld = (w: ReturnType<typeof weldAt>, p: XZ) => !!w && (p[0] - w.S[0]) * Te[0] + (p[1] - w.S[1]) * Te[1] > w.al - 0.3;
+    if (wL) line.push([...wL.mid]);
+    for (let q = n - 1; q >= 1; q--) {
+      const p = at(X[q].PL, X[q].u, -0.35);
+      if (pastWeld(wL, p)) continue;
+      line.push([p[0], X[q].yl + 0.02, p[1]]);
+    }
+    for (let q = 0; q <= ARC; q++) {
+      const p = arcAt(r0 + 0.35, q);
+      line.push([p[0], lerp(c0.yl, c0.yh, (1 - Math.cos((Math.PI * q) / ARC)) / 2) + 0.02, p[1]]);
+    }
+    for (let q = 1; q < n; q++) {
+      const p = at(X[q].PH, X[q].u, 0.35);
+      if (pastWeld(wH, p)) continue;
+      line.push([p[0], X[q].yh + 0.02, p[1]]);
+    }
+    if (wH) line.push([...wH.mid]);
+    if (!hadYellow) line.length = 0;
+    const welded = new Set([wL ? 0 : -1, wH ? line.length - 1 : -1]);
+    // (Laid on the paving as drawn under it: the road's own height formula
+    // read 8 to 10 cm over the TPE's paving 0.35 m out from its edge, at
+    // 1326.3,562.6.)
+    for (const [q, p] of line.entries()) {
+      if (welded.has(q)) continue;
+      const ys = roadYs(p[0], p[2]);
+      if (ys.length) p[1] = ys.reduce((b, v) => (Math.abs(v + 0.02 - p[1]) < Math.abs(b + 0.02 - p[1]) ? v : b)) + 0.02;
+    }
+    {
+      const y = A('yellow');
+      const b = y.pos.length / 3;
+      line.forEach((p, q) => {
+        const a = line[Math.max(0, q - 1)], c = line[Math.min(line.length - 1, q + 1)];
+        const dl = Math.hypot(c[0] - a[0], c[2] - a[2]) || 1;
+        const ox = (-(c[2] - a[2]) / dl) * 0.07, oz = ((c[0] - a[0]) / dl) * 0.07;
+        const w = welded.has(q) ? (q === 0 ? wL : wH) : null;
+        if (w) {
+          // (The road's line's own end, corner for corner.)
+          const f = (w.A3[0] - p[0]) * ox + (w.A3[2] - p[2]) * oz > 0;
+          const [P1, P2] = f ? [w.A3, w.B3] : [w.B3, w.A3];
+          y.pos.push(P1[0], P1[1], P1[2], P2[0], P2[1], P2[2]);
+        } else y.pos.push(p[0] + ox, p[1], p[2] + oz, p[0] - ox, p[1], p[2] - oz);
+        y.uv.push(p[0] / 6, p[2] / 6, p[0] / 6, p[2] / 6);
+      });
+      for (let q = 0; q + 1 < line.length; q++) {
+        const k = b + q * 2;
+        faceUp(y, k, k + 2, k + 1);
+        faceUp(y, k + 1, k + 2, k + 3);
+      }
+    }
+    const r0w = N.rows[ic];
+    const tile = tileKey((r0w.a[0] + r0w.b[0]) / 2, (r0w.a[1] + r0w.b[1]) / 2);
+    const info = { kTop: [kTopL, kTopH], level, mids: X.map((x) => [+((x.PL[0] + x.PH[0]) / 2).toFixed(3), +((x.PL[1] + x.PH[1]) / 2).toFixed(3)]), weldWhy, hadYellow, edgeInfo, A: N.A, B: N.B, lowA, sC, sE, weld: [wL?.mid, wH?.mid], tip: arcAt(r0, ARC / 2), r: r0, far: [X[n - 1].PL, X[n - 1].PH], seamLawn, rows: X.map((x) => ({ s: x.s, w: +x.w.toFixed(3), m: +x.m.toFixed(3), TL: +x.TL.toFixed(3), TH: +x.TH.toFixed(3), FT: +x.FT.toFixed(3) })) };
+    // (All in one tile, or not at all: the cut and the new pieces are made per tile.)
+    for (const c of zone) if (tileKey(c.bb[0], c.bb[1]) !== tile || tileKey(c.bb[2], c.bb[3]) !== tile) return ((noseWhy = `crosses tiles at ${c.bb.map((v) => v.toFixed(1))}`), null);
+    return { tile, road, zone, add, surf, info, welds: [wL?.S, wH?.S].filter((w): w is XZ => !!w) };
+  };
+  /** The nose's pass over a far tile's accs, after its jobs: the old pieces cut away, the nose's own added. Its collider surface back. */
+  const noseOver = (k: string, accs: Map<AccKey, Acc>): Acc | null => {
+    if (!ONE_NOSE) return null;
+    const ids = nosesIn(k);
+    if (!ids.length) return null;
+    // (Every nose in the tile built from its pieces before any is cut; one
+    // whose ground another's already takes falls back.)
+    const here: NoseBuilt[] = [];
+    for (const id of ids) {
+      if (!noseBuiltAt.has(id)) {
+        noseWhy = '';
+        let nb = buildNose(noseCands[id], accs);
+        if (nb && here.some((o) => o.zone.some((c) => nb!.zone.some((d) => c.bb[0] < d.bb[2] && d.bb[0] < c.bb[2] && c.bb[1] < d.bb[3] && d.bb[1] < c.bb[3] && intoPiece(d.P.map((p) => [p[0], 0, p[1]]), c, 0.01))))) {
+          noseWhy = 'overlaps another nose';
+          nb = null;
+        }
+        noseBuiltAt.set(id, nb);
+        if (!nb) noseWhyAt.set(id, noseWhy);
+      }
+      const nb = noseBuiltAt.get(id);
+      if (nb && nb.tile === k) here.push(nb);
+    }
+    if (!here.length) return null;
+    const surf = new Acc();
+    for (const nb of here) {
+      const rd = accs.get('road');
+      // (The roads' paving cut only where it reaches 5 mm into the island:
+      // the roads' own strips end at its edges. The rest cut clean.)
+      if (rd) noseCut(rd, nb.road, 0.005);
+      for (const key of NOSE_GONE) {
+        const a = accs.get(key);
+        if (a) noseCut(a, nb.zone, 1e-4, key === 'yellow' ? nb.welds : undefined);
+      }
+    }
+    for (const nb of here) {
+      for (const [key, src] of [...nb.add, ['surf' as AccKey, nb.surf] as const]) {
+        let a = key === ('surf' as AccKey) ? surf : accs.get(key);
+        if (!a) accs.set(key, (a = new Acc()));
+        const b = a.pos.length / 3;
+        const nv = src.pos.length / 3;
+        a.pos.push(...src.pos);
+        a.uv.push(...src.uv);
+        if (src.col.length) a.col.push(...src.col);
+        if (src.nrm.length === nv * 3 && a.nrm.length === b * 3) a.nrm.push(...src.nrm);
+        for (const i of src.idx) a.idx.push(i + b);
+      }
+    }
+    return surf;
+  };
+  const keepSurf = (k: string, a: Acc | undefined, lawn?: Acc, more?: Acc | null) => {
     roadSurf.delete(k);
     const ap = a?.pos ?? [], ai = a?.idx ?? [], lp = lawn?.pos ?? [], li = lawn?.idx ?? [];
-    const pos = new Float32Array(ap.length + lp.length);
+    // (And the one nose's own tops and wall, its kerbs too: see noseOver.)
+    const mp = more?.pos ?? [], mi = more?.idx ?? [];
+    const pos = new Float32Array(ap.length + lp.length + mp.length);
     pos.set(ap);
     pos.set(lp, ap.length);
-    const idx = new Uint32Array(ai.length + li.length);
+    pos.set(mp, ap.length + lp.length);
+    const idx = new Uint32Array(ai.length + li.length + mi.length);
     idx.set(ai);
     for (let q = 0, n = ap.length / 3; q < li.length; q++) idx[ai.length + q] = li[q] + n;
+    for (let q = 0, n = (ap.length + lp.length) / 3; q < mi.length; q++) idx[ai.length + li.length + q] = mi[q] + n;
     roadSurf.set(k, { pos, idx });
     if (roadSurf.size > 300) roadSurf.delete(roadSurf.keys().next().value!);
   };
@@ -14320,7 +15650,8 @@ export async function buildPasirRisCourse(
           yield;
         }
     }
-    keepSurf(k, accs.get('road'), accs.get('lawn'));
+    const ns = noseOver(k, accs);
+    keepSurf(k, accs.get('road'), accs.get('lawn'), ns);
     return roadSurf.get(k)!;
   }
   const roadCollider = (surf: { pos: Float32Array; idx: Uint32Array }, kit: TileKit) => {
@@ -14372,7 +15703,10 @@ export async function buildPasirRisCourse(
             yield;
           }
       }
-      if (layer === 'far') keepSurf(`${ti},${tj}`, accs.get('road'), accs.get('lawn'));
+      if (layer === 'far') {
+        const ns = noseOver(`${ti},${tj}`, accs);
+        keepSurf(`${ti},${tj}`, accs.get('road'), accs.get('lawn'), ns);
+      }
       yield* flush(accs, kit);
     };
   const streamer = new TileStreamer(scene, world, RAPIER, { near: builder('near'), far: builder('far'), horizon: builder('horizon') }, WB);
@@ -14606,8 +15940,36 @@ export async function buildPasirRisCourse(
       crossings, medianCuts, CROSS_FROM, CROSS_W, yBoxes, boxWhy, signals: M.signals ?? [],
       // A far tile's road buffers, built off-scene (for the seam checks).
       farTiles: () => [...jobs.far.keys()],
+      noseSurvey: () =>
+        noseCands.map((N, id) => {
+          const S = noseShape(N);
+          const R = N.rows;
+          const at = (q: number) => (q >= 0 ? [+((R[q].a[0] + R[q].b[0]) / 2).toFixed(1), +((R[q].a[1] + R[q].b[1]) / 2).toFixed(1)] : null);
+          const dy = S.ic >= 0 ? (S.lowA ? R[S.ic].yb - R[S.ic].ya : R[S.ic].ya - R[S.ic].yb) : NaN;
+          const dyMax = Math.max(...R.map((r) => Math.abs(r.yb - r.ya)));
+          const pts = S.ic >= 0 ? R.slice(S.ic, S.ie + 1).flatMap((r) => [r.a, r.b]) : [];
+          const tiles = [...new Set(pts.map((p) => tileKey(p[0], p[1])))];
+          const near = (x: number, z: number) => Math.min(...R.map((r) => Math.hypot((r.a[0] + r.b[0]) / 2 - x, (r.a[1] + r.b[1]) / 2 - z)));
+          return { id, A: N.A, B: N.B, j: N.j, why: S.why, mixed: elevated[N.A] !== elevated[N.B], dN2: +near(1776.5, 1424).toFixed(1), ic: S.ic, ie: S.ie, tip: at(S.ic), end: at(S.ie), len: S.ic >= 0 ? +(R[S.ie].s - R[S.ic].s).toFixed(1) : 0, dTip: +dy.toFixed(3), dyMax: +dyMax.toFixed(2), tiles };
+        }),
+      oneNose: () => {
+        const id = [...noseBuiltAt].find(([, nb]) => nb && Math.hypot((nb.info.tip as XZ)[0] - 1307.9, (nb.info.tip as XZ)[1] - 546.7) < 3)?.[0];
+        return id !== undefined ? noseBuiltAt.get(id)!.info : { built: null, why: [...noseWhyAt].slice(0, 5) };
+      },
+      goresNear: (x: number, z: number, r: number) =>
+        gores.flatMap((G, g) => (G.rows.some((w) => Math.hypot(w.a[0] - x, w.a[1] - z) < r) ? [{ g, A: G.A, B: G.B, n: G.rows.length, deck: G.deck, brk: G.brk, w0: +Math.hypot(G.rows[0].a[0] - G.rows[0].b[0], G.rows[0].a[1] - G.rows[0].b[1]).toFixed(2), w1: +Math.hypot(G.rows[G.rows.length - 1].a[0] - G.rows[G.rows.length - 1].b[0], G.rows[G.rows.length - 1].a[1] - G.rows[G.rows.length - 1].b[1]).toFixed(2), a0: G.rows[0].a.map((v) => +v.toFixed(1)), a1: G.rows[G.rows.length - 1].a.map((v) => +v.toFixed(1)), dy: +Math.max(...G.rows.map((w) => Math.abs(w.ya - w.yb))).toFixed(2) }] : [])),
+      noseRows: (id: number) => noseCands[id]?.rows.map((r) => ({ s: r.s, sep: +r.sep.toFixed(2), w: +Math.hypot(r.a[0] - r.b[0], r.a[1] - r.b[1]).toFixed(2), a: r.a.map((v) => +v.toFixed(1)), dy: +(r.yb - r.ya).toFixed(2) })),
+      noseInfo: (id: number) => noseBuiltAt.get(id)?.info ?? { why: noseWhyAt.get(id) },
+      // (Which built one-piece nose's own outline (x, z) lies in, or -1: the
+      // sliver and split-gap checks leave out that nose's own paved tip,
+      // the user's call on 5 Dec, 15:23 UTC. Tiles must be built first.)
+      noseAt: (x: number, z: number) => {
+        for (const [id, nb] of noseBuiltAt) if (nb && nb.road.some((c) => x >= c.bb[0] && x <= c.bb[2] && z >= c.bb[1] && z <= c.bb[3] && c.hp.every((h) => h[0] * x + h[1] * z + h[2] < 0))) return id;
+        return -1;
+      },
+      noses: () => noseCands.map((N, id) => ({ id, A: N.A, B: N.B, built: !!noseBuiltAt.get(id), tried: noseBuiltAt.has(id), why: noseWhyAt.get(id) ?? '', tip: noseBuiltAt.get(id)?.info.tip })),
       sliceCost,
-      tileAccs: (k: string) => {
+      tileAccs: (k: string, after?: (what: string, accs: Map<AccKey, Acc>) => void) => {
         const accs = new Map<AccKey, Acc>();
         const acc = (key: AccKey) => {
           let a = accs.get(key);
@@ -14618,7 +15980,9 @@ export async function buildPasirRisCourse(
         for (const job of jobs.far.get(k) ?? []) {
           const it = job(kit, acc);
           if (it) while (!it.next().done);
+          after?.(job.what ?? '?', accs);
         }
+        noseOver(k, accs);
         return Object.fromEntries([...accs].map(([key, a]) => [key, { pos: a.pos, idx: a.idx, nrm: a.nrm }]));
       },
       JX,
