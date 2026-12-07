@@ -3921,6 +3921,8 @@ export async function buildPasirRisCourse(
   const UPRIGHT = new Set<AccKey>(['deck', 'lawnWall', 'rail', 'kerbSide', 'kerbFoot']);
   const MARK_MAT = flatMat(0xffffff, -5);
   MARK_MAT.vertexColors = true;
+  // (Shared, as MAT's are: a tile's record names it rather than carrying it.)
+  shared.share('flat:mark', MARK_MAT);
   const DRAW_AS_ONE: AccKey[][] = [
     ['kerb', 'kerbSide'],
     ['white', 'yellow', 'box'],
