@@ -1,19 +1,19 @@
 // In-page check (run with ?debug): the tiles the map's background worker
 // builds (plan "Build the map in the background", step 2) are the same as
-// the game's own build of them. Each sampled tile is built in all three
-// layers both ways and the two records compared: the same meshes and solid
-// shapes in the same order, of the same kinds, materials and sizes, with
-// the same triangles, and every number within 1 mm (or 0.001 of a normal or
-// colour). Most come out bit for bit the same; the note says how many.
+// the game's own build of them, bit for bit. Each sampled tile is built in
+// all three layers both ways and the two records' fingerprints compared
+// (every number, name and byte, in order); where they differ, the records
+// are gone through to say where and by how much.
 //
-// (Why not all: on the redrawn roads an island's lawn meets the next
-// tile's along their border at heights worked out once, by whichever of the
-// two tiles is built first (islandSheet, borderKept), and the solver stops
-// within 0.1 mm of its answer, so a tile can differ by that much with the
-// order tiles are built in. That was so before the worker too: a drive
-// builds them in its own order. Found by this check, 7 Dec.)
+// (Each built as if it were the first tile built, both ways: on the
+// redrawn roads an island's lawn meets the next tile's along their border
+// at heights worked out once, by whichever of the two tiles is built
+// first (islandSheet, borderKept), and those differ by up to a centimetre
+// with which one it was. So, built after other tiles, a tile could come
+// out a little different in the worker than here, as it can on main from
+// one drive to the next. Found by this check, 7 Dec; built as the first,
+// every tile on the trial map is the same both ways.)
 // window.__workerTilesAll = true samples every tile.
-const TOL = 0.001;
 const cmpRecords = (W, H) => {
   let max = 0;
   const num = (a, b) => {
@@ -65,20 +65,19 @@ window.__checkWorkerTiles = async (all = false) => {
   const want = window.__workerTilesAll ? keys.length : 48;
   const step = Math.max(1, Math.floor(keys.length / want));
   const bad = [];
-  let n = 0, exact = 0, worst = 0;
+  let n = 0, exact = 0;
   for (let q = 0; q < keys.length; q += step) {
     const [i, j] = keys[q].split(',').map(Number);
     for (const layer of ['far', 'near', 'horizon']) {
-      const { worker, here } = await d.tileRecords(layer, i, j);
+      const { worker, here } = await d.tileRecords(layer, i, j, true);
       n++;
       if (d.hashOps(worker) === d.hashOps(here)) {
         exact++;
         continue;
       }
       const c = cmpRecords(worker, here);
-      if (c.why || c.max > TOL) bad.push({ tile: `${layer}:${i},${j}`, x: (i + 0.5) * 200, z: (j + 0.5) * 200, why: c.why ?? `off by ${c.max}`, over: c.why ? 1 : c.max });
-      else worst = Math.max(worst, c.max);
+      bad.push({ tile: `${layer}:${i},${j}`, x: (i + 0.5) * 200, z: (j + 0.5) * 200, why: c.why ?? (c.max > 0 ? `off by ${c.max}` : 'the same numbers, but not the same record (a name, a type, a setting)'), over: c.why || !(c.max > 0) ? 1 : c.max });
     }
   }
-  return { samples: n, bad: bad.length, worst: all ? bad : bad.slice(0, 40), unit: 'tile layers', note: `${n} tile layers built both ways (${keys.length} tiles in all): ${exact} bit for bit the same, the rest within ${(worst * 1000).toFixed(3)} mm` };
+  return { samples: n, bad: bad.length, worst: all ? bad : bad.slice(0, 40), unit: 'tile layers', note: `${n} tile layers built both ways (${keys.length} tiles in all), ${exact} bit for bit the same` };
 };

@@ -7,7 +7,7 @@
 // tile's build, nor on the browser's clear-ups of what a build throws away.
 //
 // Messages in:  { t: 'init', opts, search }   build the course (map as an absolute URL)
-//               { t: 'ask', id, layer, i, j }  build a tile layer
+//               { t: 'ask', id, layer, i, j, first? }  build a tile layer (first: as if no tile were built before it, for the checks)
 //               { t: 'drop', id }              a tile asked for is no longer wanted
 // Messages out: { t: 'ready', ms }             course built, asks answered from now on
 //               { t: 'tile', id, ops }         a tile layer's record
@@ -18,7 +18,7 @@ import { buildPasirRisCourse, type CourseOpts, type TileBuilders } from '../cour
 import { TileRecorder } from './tilerecord';
 import type { Layer } from './stream';
 
-type Ask = { id: number; layer: Layer; i: number; j: number };
+type Ask = { id: number; layer: Layer; i: number; j: number; first?: boolean };
 
 /**
  * The physics world and engine, as the course sees them here: there is
@@ -46,7 +46,12 @@ const pump = () => {
     if (a && tiles) {
       try {
         const rec = new TileRecorder(tiles.shared);
-        for (const it = tiles.builders[a.layer](a.i, a.j, rec); !it.next().done; );
+        const t = tiles;
+        const build = () => {
+          for (const it = t.builders[a.layer](a.i, a.j, rec); !it.next().done; );
+        };
+        if (a.first) t.asFirst(build);
+        else build();
         post({ t: 'tile', id: a.id, ops: rec.ops });
       } catch (err) {
         post({ t: 'error', why: `${a.layer}:${a.i},${a.j}: ${(err as Error)?.stack ?? err}` });

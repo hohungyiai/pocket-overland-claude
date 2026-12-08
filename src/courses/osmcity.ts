@@ -166,7 +166,12 @@ export type CourseOpts = {
 };
 
 /** What the background worker needs of the course: its tile builders and the names of what tiles share. */
-export type TileBuilders = { builders: Record<Layer, (ti: number, tj: number, kit: TileKit) => Generator<void, void, void>>; shared: Shared };
+export type TileBuilders = {
+  builders: Record<Layer, (ti: number, tj: number, kit: TileKit) => Generator<void, void, void>>;
+  shared: Shared;
+  /** Build a tile as if it were the first (for the checks: see asFirst). */
+  asFirst: <T>(f: () => T) => T;
+};
 
 export async function buildPasirRisCourse(
   scene: THREE.Scene,
@@ -9263,6 +9268,24 @@ export async function buildPasirRisCourse(
   };
   /** Each tile border's island sheet heights, by level, side and corner, once worked out: see islandSheet. */
   const borderKept = new Map<string, Float64Array>();
+  /**
+   * Build a tile as if it were the first: no border's heights kept from a
+   * tile built before it, and none kept from it after. (For the check that
+   * the background worker builds each tile as the game itself does: the
+   * borders' heights depend a little, up to about a centimetre, on which
+   * of the two tiles worked them out, so the two builds are compared each
+   * built this way.)
+   */
+  const asFirst = <T>(f: () => T): T => {
+    const kept = [...borderKept];
+    borderKept.clear();
+    try {
+      return f();
+    } finally {
+      borderKept.clear();
+      for (const [k, v] of kept) borderKept.set(k, v);
+    }
+  };
   function* islandSheet(ix: number, iz: number, w: { rings: OutRing[]; segs?: Map<number, number[][]>; kerbRuns?: KerbRun[]; all?: { pts: XZ[]; hole: boolean; lvl: number }[] }, lawn: Acc, side: Acc): Generator<void, void, void> {
     const KR = w.kerbRuns ?? [];
     if (!KR.length) return;
@@ -15771,15 +15794,19 @@ export async function buildPasirRisCourse(
   // the check that the two are the same: tools/check/worker.js).
   const workerAsks = new Map<number, (ops: Op[]) => void>();
   let askId = 0;
-  const workerRecord = (layer: Layer, i: number, j: number) =>
+  const workerRecord = (layer: Layer, i: number, j: number, first = false) =>
     new Promise<Op[]>((done) => {
       const id = --askId;
       workerAsks.set(id, done);
-      worker!.postMessage({ t: 'ask', id, layer, i, j });
+      worker!.postMessage({ t: 'ask', id, layer, i, j, first });
     });
-  const localRecord = (layer: Layer, i: number, j: number) => {
+  const localRecord = (layer: Layer, i: number, j: number, first = false) => {
     const rec = new TileRecorder(shared);
-    for (const it = builders[layer](i, j, rec); !it.next().done; );
+    const build = () => {
+      for (const it = builders[layer](i, j, rec); !it.next().done; );
+    };
+    if (first) asFirst(build);
+    else build();
     return rec.ops;
   };
   if (worker) {
@@ -16037,11 +16064,11 @@ export async function buildPasirRisCourse(
       crossings, medianCuts, CROSS_FROM, CROSS_W, yBoxes, boxWhy, signals: M.signals ?? [],
       // A far tile's road buffers, built off-scene (for the seam checks).
       farTiles: () => [...jobs.far.keys()],
-      tileRecordHashes: async (layer: Layer, i: number, j: number) => {
-        const w = await workerRecord(layer, i, j);
-        return { worker: hashOps(w), here: hashOps(localRecord(layer, i, j)), ops: w.length };
+      tileRecordHashes: async (layer: Layer, i: number, j: number, first = false) => {
+        const w = await workerRecord(layer, i, j, first);
+        return { worker: hashOps(w), here: hashOps(localRecord(layer, i, j, first)), ops: w.length };
       },
-      tileRecords: async (layer: Layer, i: number, j: number) => ({ worker: await workerRecord(layer, i, j), here: localRecord(layer, i, j) }),
+      tileRecords: async (layer: Layer, i: number, j: number, first = false) => ({ worker: await workerRecord(layer, i, j, first), here: localRecord(layer, i, j, first) }),
       localRecord,
       hashOps,
       get hasWorker() {
@@ -16148,7 +16175,7 @@ export async function buildPasirRisCourse(
     streamStats: () => streamer.stats,
     solidAt: (x, z) => streamer.solidAt(x, z),
     idle: () => streamer.idle(),
-    ...(opts.role === 'worker' ? { tileBuilders: { builders, shared } satisfies TileBuilders } : {}),
+    ...(opts.role === 'worker' ? { tileBuilders: { builders, shared, asFirst } satisfies TileBuilders } : {}),
     update(time, _dt, cam, player) {
       wind.value = time;
       setLights(time);
