@@ -289,6 +289,16 @@ const CHECKS = [
     // n runners on n ports share one list: the nose bench runs three.)
     const [shard, shards] = (process.env.SHARD || '0/1').split('/').map(Number);
     let nth = -1;
+    // (The checks of the game as it is played run with the map's background
+    // worker, as the game does. The rest read every tile as built in the
+    // page, off-scene, whatever built the tiles on show, so the worker is
+    // let go first: in the test browser page and worker share one 4 GB of
+    // JavaScript memory, and those checks' indices of the whole map with the
+    // worker's copy of the course beside them ran out, 8 Dec (V8 out of
+    // memory at 3.1 GB, the see-through check). That the worker builds
+    // every tile as the page does is a check of its own (worker.js).)
+    const WITH_WORKER = new Set(['perf.js', 'save.js', 'worker.js', 'ride.js', 'drive.js', 'routes.js', 'walk.js', 'fuel.js', 'garage.js']);
+    let workerOn = true;
     const FRESH = new Set(['__checkWatertight', '__checkIslandTops', '__checkLevelIslands', '__checkLevelIslandHoles', '__checkLawnSeams', '__checkLawnFolds', '__checkLawnInIsland']);
     for (const [name, file, fn, limit, knownAt = 0] of CHECKS) {
       const known = typeof knownAt === 'number' ? knownAt : knownAt[course] ?? 0;
@@ -308,8 +318,13 @@ const CHECKS = [
         await p.waitForFunction(() => window.game && globalThis.__osm, null, { timeout: 240000 });
         await limitTiles(p);
         loaded.clear();
+        workerOn = true;
       };
-      if (FRESH.has(fn) && loaded.size) await fresh();
+      if ((FRESH.has(fn) && loaded.size) || (WITH_WORKER.has(file) && !workerOn)) await fresh();
+      if (!WITH_WORKER.has(file) && workerOn) {
+        await p.evaluate(() => globalThis.__osm.dropWorker?.());
+        workerOn = false;
+      }
       // (drive.js uses seams.js's road index; routes.js and walk.js drive with bot.js.)
       for (const f of [...(DEPS[file] ?? []), file]) {
         if (!loaded.has(f)) await p.addScriptTag({ path: path.join(__dirname, f) });

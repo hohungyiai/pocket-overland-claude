@@ -16074,6 +16074,17 @@ export async function buildPasirRisCourse(
       get hasWorker() {
         return !!worker;
       },
+      // (For the checks that read every tile as built here, off-scene: the
+      // worker's copy of the course let go, the game builds its own tiles
+      // from then on. In the test browser, page and worker share one 4 GB
+      // of JavaScript memory, and those checks' indices of the whole map
+      // with the worker's copy beside them ran out, 8 Dec.)
+      dropWorker: () => {
+        if (!worker) return;
+        worker.terminate();
+        worker = null;
+        streamer.goLocal();
+      },
       streamer,
       noseSurvey: () =>
         noseCands.map((N, id) => {
