@@ -16,11 +16,16 @@ export type ArtStyle = 'stylized' | 'detailed';
  */
 export const DETAILED_FOLIAGE = false;
 
-const canvas = (w: number, h = w) => {
-  const c = document.createElement('canvas');
+/**
+ * A canvas to paint a texture on. (In the map's background worker there is
+ * no page: an OffscreenCanvas. Its textures are never drawn there, only
+ * named, but the course builds them all the same.)
+ */
+export const canvas = (w: number, h = w) => {
+  const c = typeof document !== 'undefined' ? document.createElement('canvas') : (new OffscreenCanvas(w, h) as unknown as HTMLCanvasElement);
   c.width = w;
   c.height = h;
-  return [c, c.getContext('2d')!] as const;
+  return [c, c.getContext('2d') as CanvasRenderingContext2D] as const;
 };
 
 const toTexture = (c: HTMLCanvasElement, srgb: boolean, repeat = true) => {

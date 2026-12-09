@@ -241,7 +241,9 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   // ---- Fly: a free camera, and pins to mark faults (flycam.ts) ----
   // (On the test benches always; elsewhere once ?fly has been opened on
   // this phone, so the user can mark faults on the drive they play too.)
-  let carHeld = false;
+  // (A course whose map is built in the background holds the car at the
+  // start until the ground round it has come: see the frame loop.)
+  let carHeld = !!course.solidAt;
   const flyArg = params.get('fly');
   const pinsArg = params.get('pins');
   let flyOn = flyArg !== null || pinsArg !== null || courseId === 'noses';
@@ -403,6 +405,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     course.resetRuts?.();
     course.prepareAt?.(r.x, r.z);
     car.placeAt(new THREE.Vector3(r.x, course.heightAt(r.x, r.z) + 0.1, r.z), r.yaw);
+    carHeld = !!course.solidAt;
     btnRetry.hidden = true;
     say(`Back to the start of the ${r.label.toLowerCase()}.`, 3);
   });
@@ -585,6 +588,13 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   // run ahead of the clock with nothing drawn, so a test drive across the map
   // takes seconds. The car waits wherever the ground ahead is not built yet.
   const sim = { fast: 0, steps: 0 };
+  let worldShown = false;
+  let heldDrawn = 0;
+  const showWorld = () => {
+    if (worldShown) return;
+    worldShown = true;
+    $('loading').remove();
+  };
   const fastFrame = (now: number) => {
     const t0 = performance.now();
     const built = () => {
@@ -604,8 +614,14 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     }
     car.sync(1);
     // (Tiles build in slices of a few milliseconds: several slices a frame.)
+    // (Not while every tile wanted is with the background worker: its
+    // answers come in only between the game's own turns.)
     do course.update?.(now / 1000, 0, undefined, car.mesh.position);
-    while (!built() && performance.now() - t0 < 40);
+    while (!built() && !course.idle?.() && performance.now() - t0 < 40);
+    if (built()) {
+      carHeld = false;
+      showWorld();
+    }
     last = now;
     acc = 0;
   };
@@ -647,11 +663,27 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       const c = car.body.translation();
       const solid = () => !course.solidAt || [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([dx, dz]) => course.solidAt!(c.x + dx, c.z + dz));
       const t0 = performance.now();
-      while (!solid() && performance.now() - t0 < 25) course.update?.(now / 1000, 0, camera.position, car.mesh.position);
+      // (Built round the car's body: its mesh is moved to it only when it
+      // is drawn, and after a jump (Try again, a check's) it still stood
+      // where the car had been, so the map was planned round that place
+      // and the ground the car waited for was never asked for. Not while
+      // every tile wanted is with the background worker: its answers come
+      // in only between the game's own turns.)
+      const at = new THREE.Vector3(c.x, c.y, c.z);
+      while (!solid() && !course.idle?.() && performance.now() - t0 < 25) course.update?.(now / 1000, 0, camera.position, at);
       if (solid()) carHeld = false;
     }
     // (Held, no physics at all: the car stays exactly where it was.)
     if (carHeld) acc = 0;
+    // The loading screen stays up until the car is first let go: nothing
+    // is drawn before then. While held later on (after Try again, after
+    // flying) and waiting on the worker, the world is drawn 4 times a
+    // second, leaving the phone's time to the worker.
+    if (!carHeld) showWorld();
+    else if (!fly?.active && (!worldShown || (course.idle?.() && now - heldDrawn < 250))) {
+      requestAnimationFrame(frame);
+      return;
+    } else heldDrawn = now;
     while (acc >= STEP && steps < 4) {
       car.update(STEP, controls.input);
       world.step();
@@ -794,7 +826,6 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  $('loading').remove();
 
   // Handy for testing in the console.
   Object.assign(window, { game: { fly, RAPIER, car, course, controls, world, renderer, scene, camera, weather, camps, sim, journey, autosave, openBackup, fuel, stations, garages, enterGarage, save: { encodeCode, decodeCode, normalise, loadJourney } } });

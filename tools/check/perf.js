@@ -62,6 +62,19 @@ window.__perfSurvey = async ({ seed = 1, spots = 16, frames = 20 } = {}) => {
       let slices = 0, buildMs = 0, worst = 0, slowest = '', over16 = 0;
       for (let c = 0; c < 200000; c++) {
         stats.maxStepMs = 0;
+        // (With the map's background worker, its answers come in between
+        // the game's own turns: a turn is let go by before each update, and
+        // the time taken to take in each answer is counted as a slice.)
+        if (stats.remote) {
+          await new Promise((r) => setTimeout(r, 0));
+          // (The game's own frames run in those turns, and plan the map
+          // round the car: set down here unheld, it rolled off, 215 m by
+          // -2573,-2177 from the spot at -2680,-2366 on the whole map, and
+          // each frame then let go the tiles this loop had asked for round
+          // the spot, and this loop asked for them again, for good. So the
+          // car is kept on the spot while its tiles come in.)
+          g.car.placeAt({ x, y, z }, yaw);
+        }
         const s0 = performance.now();
         g.course.update(s0 / 1000, 0, undefined, pos);
         buildMs += performance.now() - s0;
@@ -74,7 +87,7 @@ window.__perfSurvey = async ({ seed = 1, spots = 16, frames = 20 } = {}) => {
           if (stats.maxStepMs > 16) over16++;
         }
         if (!stats.pending) break;
-        if (c % 200 === 199) await new Promise((r) => setTimeout(r, 0));
+        if (!stats.remote && c % 200 === 199) await new Promise((r) => setTimeout(r, 0));
       }
       // Then what a frame there draws (the car at rest, the camera behind it).
       g.car.placeAt({ x, y, z }, yaw);

@@ -5,10 +5,11 @@ import { fbm, lerp, mulberry32, smoothstep, valueNoise } from '../noise';
 import { SURFACES, type Course, type MapData, type Surface, type XZ } from './types';
 import * as D from './detail';
 import { TILE, TileStreamer, type Layer } from '../world/stream';
-import { CD, Shared, collide, nullKit, type BodyRef, type TileRecorder as TileKit } from '../world/tilerecord';
+import { CD, Shared, TileRecorder, collide, hashOps, nullKit, type BodyRef, type Op, type TileRecorder as TileKit } from '../world/tilerecord';
 import { SegIndex, inRing, resample, ringArea } from '../world/segindex';
 import { convexHull, easeSide, inRingXZ, shapeJunctions } from '../world/junctions';
 import { LIMITS } from '../limits';
+import { pageSearch } from '../world/flags';
 import type { Station } from '../fuel';
 import { Clipper, ClipperOffset, EndType, FillRule, JoinType, Path64, Paths64, Point64, PointInPolygonResult } from 'clipper2-js';
 import '../world/clipfix';
@@ -155,14 +156,47 @@ const paired = (e: { dual?: number; w: number }) => !!e.dual && e.w >= 12;
 
 export const PASIR_RIS_MAP = 'maps/east-sg.json';
 
+export type CourseOpts = {
+  style?: D.ArtStyle;
+  map?: string;
+  name?: string;
+  startAt?: XZ;
+  /** 'worker': built inside the map's background worker, for its tile builders only (tileworker.ts). */
+  role?: 'worker';
+};
+
+/** What the background worker needs of the course: its tile builders and the names of what tiles share. */
+export type TileBuilders = {
+  builders: Record<Layer, (ti: number, tj: number, kit: TileKit) => Generator<void, void, void>>;
+  shared: Shared;
+  /** Build a tile as if it were the first (for the checks: see asFirst). */
+  asFirst: <T>(f: () => T) => T;
+};
+
 export async function buildPasirRisCourse(
   scene: THREE.Scene,
   world: RAPIER_NS.World,
   RAPIER: Rapier,
-  opts: { style?: D.ArtStyle; map?: string; name?: string; startAt?: XZ } = {},
+  opts: CourseOpts = {},
 ): Promise<Course> {
+  // The map's tiles are built in a background worker, which builds this
+  // same course for itself alongside (plan "Build the map in the
+  // background", step 2): started first, so it gets going while the course
+  // is built here. ?mainbuild builds them here, as before.
+  const mapUrl = opts.map ?? PASIR_RIS_MAP;
+  let worker: Worker | null = null;
+  if (opts.role !== 'worker' && typeof Worker !== 'undefined' && !new URLSearchParams(pageSearch()).has('mainbuild')) {
+    try {
+      worker = new Worker(new URL('../world/tileworker.ts', import.meta.url), { type: 'module' });
+      const { style, name, startAt } = opts;
+      worker.postMessage({ t: 'init', opts: { style, name, startAt, map: new URL(mapUrl, location.href).href }, search: pageSearch() });
+    } catch (err) {
+      console.warn('map worker could not start; building the map here', err);
+      worker = null;
+    }
+  }
   // (A trial area is the same builder on another map file: see tools/osm/redraw.mjs.)
-  const res = await fetch(opts.map ?? PASIR_RIS_MAP);
+  const res = await fetch(mapUrl);
   if (!res.ok) throw new Error(`map data missing (${res.status})`);
   const M = (await res.json()) as OsmMap;
   const detailed = opts.style === 'detailed';
@@ -4405,7 +4439,7 @@ export async function buildPasirRisCourse(
   // and piece finishing it on its own. Tried first on the TPE's nose by the
   // slip road (N1, 1327.8,564.9), the user's six pins of 3 Dec. Behind a
   // switch: ?onepiece=0 builds it the old way.
-  const ONE_NOSE = oneLine && !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('onepiece') === '0');
+  const ONE_NOSE = oneLine && new URLSearchParams(pageSearch()).get('onepiece') !== '0';
   type NoseRow = { s: number; a: XZ; b: XZ; ya: number; yb: number; sep: number };
   type NoseCand = { A: number; B: number; j: number; rows: NoseRow[]; yOn: (i: number, s: number, x: number, z: number) => number };
   let oneNose: NoseCand | null = null;
@@ -9234,6 +9268,24 @@ export async function buildPasirRisCourse(
   };
   /** Each tile border's island sheet heights, by level, side and corner, once worked out: see islandSheet. */
   const borderKept = new Map<string, Float64Array>();
+  /**
+   * Build a tile as if it were the first: no border's heights kept from a
+   * tile built before it, and none kept from it after. (For the check that
+   * the background worker builds each tile as the game itself does: the
+   * borders' heights depend a little, up to about a centimetre, on which
+   * of the two tiles worked them out, so the two builds are compared each
+   * built this way.)
+   */
+  const asFirst = <T>(f: () => T): T => {
+    const kept = [...borderKept];
+    borderKept.clear();
+    try {
+      return f();
+    } finally {
+      borderKept.clear();
+      for (const [k, v] of kept) borderKept.set(k, v);
+    }
+  };
   function* islandSheet(ix: number, iz: number, w: { rings: OutRing[]; segs?: Map<number, number[][]>; kerbRuns?: KerbRun[]; all?: { pts: XZ[]; hole: boolean; lvl: number }[] }, lawn: Acc, side: Acc): Generator<void, void, void> {
     const KR = w.kerbRuns ?? [];
     if (!KR.length) return;
@@ -13938,9 +13990,7 @@ export async function buildPasirRisCourse(
 
   // ---------- Buildings from their footprints ----------
   const facade = detailed ? D.facadeTexture() : (() => {
-    const c = document.createElement('canvas');
-    c.width = c.height = 64;
-    const g = c.getContext('2d')!;
+    const [c, g] = D.canvas(64);
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, 64, 64);
     g.fillStyle = '#9aa7b0';
@@ -15729,7 +15779,61 @@ export async function buildPasirRisCourse(
     if (name === 'grass') nearOnly.add({ mesh, x, z });
     else if (kind.far) farTrees.add({ mesh, near: kind.geo, far: kind.far, x, z });
   };
-  const streamer = new TileStreamer(scene, world, RAPIER, { near: builder('near'), far: builder('far'), horizon: builder('horizon') }, WB, undefined, { shared, onTag });
+  const builders = { near: builder('near'), far: builder('far'), horizon: builder('horizon') };
+  // (With the worker, a near tile's islands are still worked out here as it
+  // is built there: the height of the ground the car drives on reads them.)
+  const streamer = new TileStreamer(scene, world, RAPIER, builders, WB, undefined, {
+    shared,
+    onTag,
+    remote: worker
+      ? { ask: (id, layer, i, j) => worker!.postMessage({ t: 'ask', id, layer, i, j }), drop: (id) => worker!.postMessage({ t: 'drop', id }) }
+      : undefined,
+    warm: (layer, i, j) => (layer === 'near' ? warmIslands(i, j) : null),
+  });
+  // A tile's record as the worker builds it, and as it is built here (for
+  // the check that the two are the same: tools/check/worker.js).
+  const workerAsks = new Map<number, (ops: Op[]) => void>();
+  let askId = 0;
+  const workerRecord = (layer: Layer, i: number, j: number, first = false) =>
+    new Promise<Op[]>((done) => {
+      const id = --askId;
+      workerAsks.set(id, done);
+      worker!.postMessage({ t: 'ask', id, layer, i, j, first });
+    });
+  const localRecord = (layer: Layer, i: number, j: number, first = false) => {
+    const rec = new TileRecorder(shared);
+    const build = () => {
+      for (const it = builders[layer](i, j, rec); !it.next().done; );
+    };
+    if (first) asFirst(build);
+    else build();
+    return rec.ops;
+  };
+  if (worker) {
+    const fail = (why: unknown) => {
+      console.warn('map worker failed; building the map here', why);
+      worker?.terminate();
+      worker = null;
+      streamer.goLocal();
+    };
+    worker.onmessage = (e: MessageEvent) => {
+      const t0 = performance.now();
+      const m = e.data;
+      if (m.t === 'ready') (globalThis as { __workerReadyMs?: number }).__workerReadyMs = m.ms;
+      else if (m.t === 'failed' || m.t === 'error') return fail(m.why);
+      else if (m.t === 'tile') {
+        if (m.id < 0) {
+          workerAsks.get(m.id)?.(m.ops);
+          workerAsks.delete(m.id);
+        } else streamer.receive(m.id, m.ops);
+      }
+      streamer.noteMain(performance.now() - t0, `message: ${m.t}`);
+    };
+    worker.onerror = (e) => {
+      e.preventDefault();
+      fail(e.message);
+    };
+  }
 
   // ---------- Names: parks and estates, then the road you're on ----------
   const named = M.areas
@@ -15899,7 +16003,7 @@ export async function buildPasirRisCourse(
   const map: MapData = { bounds: { ...WB }, background: '#d6d8cc', areas: mapAreas, lines: mapLines, pois, pxPerM: 0.5, attribution: M.attribution };
 
   // Test hook: ?debug exposes the road plan to the map checks (tools/check).
-  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug'))
+  if (opts.role !== 'worker' && new URLSearchParams(pageSearch()).has('debug'))
     (globalThis as any).__osm = {
       surfaceAt: rawHeight,
       // Every pier's foot and top, rail and road.
@@ -15960,6 +16064,28 @@ export async function buildPasirRisCourse(
       crossings, medianCuts, CROSS_FROM, CROSS_W, yBoxes, boxWhy, signals: M.signals ?? [],
       // A far tile's road buffers, built off-scene (for the seam checks).
       farTiles: () => [...jobs.far.keys()],
+      tileRecordHashes: async (layer: Layer, i: number, j: number, first = false) => {
+        const w = await workerRecord(layer, i, j, first);
+        return { worker: hashOps(w), here: hashOps(localRecord(layer, i, j, first)), ops: w.length };
+      },
+      tileRecords: async (layer: Layer, i: number, j: number, first = false) => ({ worker: await workerRecord(layer, i, j, first), here: localRecord(layer, i, j, first) }),
+      localRecord,
+      hashOps,
+      get hasWorker() {
+        return !!worker;
+      },
+      // (For the checks that read every tile as built here, off-scene: the
+      // worker's copy of the course let go, the game builds its own tiles
+      // from then on. In the test browser, page and worker share one 4 GB
+      // of JavaScript memory, and those checks' indices of the whole map
+      // with the worker's copy beside them ran out, 8 Dec.)
+      dropWorker: () => {
+        if (!worker) return;
+        worker.terminate();
+        worker = null;
+        streamer.goLocal();
+      },
+      streamer,
       noseSurvey: () =>
         noseCands.map((N, id) => {
           const S = noseShape(N);
@@ -16059,6 +16185,8 @@ export async function buildPasirRisCourse(
     },
     streamStats: () => streamer.stats,
     solidAt: (x, z) => streamer.solidAt(x, z),
+    idle: () => streamer.idle(),
+    ...(opts.role === 'worker' ? { tileBuilders: { builders, shared, asFirst } satisfies TileBuilders } : {}),
     update(time, _dt, cam, player) {
       wind.value = time;
       setLights(time);

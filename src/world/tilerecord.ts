@@ -220,20 +220,26 @@ const colliderOf = (RAPIER: typeof RAPIER_NS, d: ColDesc) => {
 /**
  * Make a tile's record real: its meshes into the scene, its bodies and
  * colliders into the physics world, in the order the builders made them.
- * `onTag` hears of each tagged mesh as it is made.
+ * `onTag` hears of each tagged mesh as it is made. A step at a time: it
+ * yields once `sliceMs` has gone by, so a big tile handed over by the
+ * background worker is made real over a few frames, never in one hitch.
+ * `hidden` is asked as each coverable mesh is made (the detailed ground
+ * over it may finish while it is being made).
  */
-export function replay(
+export function* replaySteps(
   ops: Op[],
   shared: Shared,
   scene: THREE.Scene,
   world: RAPIER_NS.World,
   RAPIER: typeof RAPIER_NS,
-  hidden: boolean,
+  hidden: () => boolean,
   onTag: ((o: THREE.Mesh, tag: TileTag) => void) | undefined,
   made: Made,
-) {
+  sliceMs = Infinity,
+): Generator<void, void, void> {
   const bodies: RAPIER_NS.RigidBody[] = [];
   const geos = new Map<GeoRec, THREE.BufferGeometry>();
+  let t0 = performance.now();
   for (const op of ops) {
     if (op.op === 'body') {
       const b = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
@@ -267,11 +273,82 @@ export function replay(
       if (r.scale) o.scale.set(r.scale[0], r.scale[1], r.scale[2]);
       if (r.coverable) {
         made.coverable.push(o);
-        if (hidden) o.visible = false;
+        if (hidden()) o.visible = false;
       }
       made.objects.push(o);
       scene.add(o);
       if (r.tag) onTag?.(o, r.tag);
     }
+    if (performance.now() - t0 > sliceMs) {
+      yield;
+      t0 = performance.now();
+    }
   }
+}
+
+/** Make a tile's record real all at once (see replaySteps). */
+export function replay(
+  ops: Op[],
+  shared: Shared,
+  scene: THREE.Scene,
+  world: RAPIER_NS.World,
+  RAPIER: typeof RAPIER_NS,
+  hidden: boolean,
+  onTag: ((o: THREE.Mesh, tag: TileTag) => void) | undefined,
+  made: Made,
+) {
+  for (const _ of replaySteps(ops, shared, scene, world, RAPIER, () => hidden, onTag, made));
+}
+
+/**
+ * A fingerprint of a record: every number, name and typed-array byte in it,
+ * in order (object keys sorted). Two builds of a tile with the same
+ * fingerprint made the same thing. (For the check that the background
+ * worker builds each tile as the game itself would.)
+ */
+export function hashOps(ops: Op[]): string {
+  let h = 0x811c9dc5;
+  const byte = (b: number) => {
+    h ^= b;
+    h = Math.imul(h, 0x01000193);
+  };
+  const str = (s: string) => {
+    for (let k = 0; k < s.length; k++) {
+      const c = s.charCodeAt(k);
+      byte(c & 255);
+      byte(c >> 8);
+    }
+    byte(0);
+  };
+  const f64 = new Float64Array(1);
+  const f64b = new Uint8Array(f64.buffer);
+  const walk = (v: unknown): void => {
+    if (v === null || v === undefined) return str(String(v));
+    if (typeof v === 'number') {
+      f64[0] = v;
+      for (const b of f64b) byte(b);
+      return;
+    }
+    if (typeof v === 'string') return str('s' + v);
+    if (typeof v === 'boolean') return str(v ? 'T' : 'F');
+    if (ArrayBuffer.isView(v)) {
+      str(v.constructor.name);
+      const u = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+      for (let k = 0; k < u.length; k++) byte(u[k]);
+      return byte(1);
+    }
+    if (Array.isArray(v)) {
+      str('[' + v.length);
+      for (const x of v) walk(x);
+      return;
+    }
+    const o = v as Record<string, unknown>;
+    for (const k of Object.keys(o).sort()) {
+      str(k);
+      walk(o[k]);
+    }
+    byte(2);
+  };
+  walk(ops);
+  return (h >>> 0).toString(16).padStart(8, '0');
 }
