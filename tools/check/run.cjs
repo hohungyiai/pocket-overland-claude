@@ -390,9 +390,15 @@ const CHECKS = [
         continue;
       }
       const worst = r.worst[0]?.over ?? 0;
-      const ok = known > 0 ? r.bad <= known : worst <= limit && (limit > 0 || r.bad === 0);
+      // (A check that reads nothing on the course players drive is blind, and
+      // fails: the reviewer's guard, 7 Dec. On the old layout the kerb-line
+      // check, and every other check of the redrawn roads, returned 0 of 0
+      // and passed, so the user's own drive was never checked by them.
+      // Not with TILES, which leaves a check only part of the map.)
+      const blind = course === MAIN_COURSE && !tiles && !(r.samples > 0);
+      const ok = !blind && (known > 0 ? r.bad <= known : worst <= limit && (limit > 0 || r.bad === 0));
       if (!ok) failed = true;
-      const tail = known > 0 ? `(known: ${known}, may not grow)` : `(limit ${limit})`;
+      const tail = (blind ? 'BLIND: it read nothing on the course players drive ' : '') + (known > 0 ? `(known: ${known}, may not grow)` : `(limit ${limit})`);
       console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}: ${r.bad} of ${r.samples} samples off, worst ${worst} ${r.unit ?? 'm'} ${tail}${r.note ? ` [${r.note}]` : ''}${process.env.LIST ? ` {${Math.round((Date.now() - tc) / 1000)} s}` : ''}`);
       if (!ok || known > 0) for (const w of r.worst.slice(0, process.env.ALL ? Infinity : ok ? 3 : 12)) console.log('      ', JSON.stringify(w));
     }
