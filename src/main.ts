@@ -657,10 +657,14 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     // device. That froze the car for as long, and wound the steering and
     // pedal far past full lock and full reverse.)
     const dt = Math.max(0, Math.min((now - last) / 1000, 0.1));
+    const gap = now - last;
     last = now;
     acc += dt;
     controls.update(dt);
     let steps = 0;
+    // (This frame's own work by part, for the timing graph: see PerfOverlay.)
+    const f0 = performance.now();
+    let tMap = 0;
     if (carHeld && !fly?.active) {
       // (Let go only once the ground round the car is built: let go after
       // 5 s whatever, a car parked on a viaduct 15 m up fell through it and
@@ -680,6 +684,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       // in only between the game's own turns.)
       const at = new THREE.Vector3(c.x, c.y, c.z);
       while (!solid() && !course.idle?.() && performance.now() - t0 < 25) course.update?.(now / 1000, 0, camera.position, at);
+      tMap += performance.now() - t0;
       if (solid()) carHeld = false;
     }
     // (Held, no physics at all: the car stays exactly where it was.)
@@ -693,6 +698,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       requestAnimationFrame(frame);
       return;
     } else heldDrawn = now;
+    const p0 = performance.now();
     while (acc >= STEP && steps < 4) {
       car.update(STEP, controls.input);
       world.step();
@@ -700,8 +706,10 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       acc -= STEP;
       steps++;
     }
+    const tPhysics = performance.now() - p0;
     if (steps === 4) acc = 0;
-    perf.record(dt * 1000, steps, now);
+    // (The real gap, not dt, which stops at 100 ms.)
+    perf.record(gap, steps, now);
     car.sync(acc / STEP);
     if (fly?.active) fly.update(dt);
     else placeCamera(dt, false);
@@ -726,7 +734,10 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       autosave();
     }
     // (Flying, the map is built round the camera, not the car.)
+    const m0 = performance.now();
     course.update?.(now / 1000, dt, camera.position, fly?.active ? camera.position : p);
+    tMap += performance.now() - m0;
+    const slice = course.streamStats?.().frame;
     weather.update(dt, camera.position);
     camps?.update(now / 1000);
     minimap.draw(p.x, p.z, carHeading());
@@ -831,7 +842,19 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     }
     if (controls.used || now > 12000) hint.classList.add('hidden');
 
+    const geos = renderer.info.memory.geometries;
+    const r0 = performance.now();
     renderer.render(scene, camera);
+    const r1 = performance.now();
+    perf.frameParts({
+      map: tMap,
+      physics: tPhysics,
+      draw: r1 - r0,
+      other: r0 - f0 - tMap - tPhysics,
+      slice: slice && slice.ms >= 8 ? `${slice.what} ${slice.ms.toFixed(0)}` : '',
+      newMeshes: renderer.info.memory.geometries - geos,
+      worker: !!course.streamStats?.().remote,
+    });
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

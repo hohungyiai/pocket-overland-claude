@@ -83,7 +83,7 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
    * longest a finished tile's record took to be made real (one slice of
    * its own), so the checks can show what handing tiles over costs.
    */
-  stats = { near: 0, far: 0, horizon: 0, pending: 0, maxStepMs: 0, slowest: '', replayMs: 0, remote: false };
+  stats = { near: 0, far: 0, horizon: 0, pending: 0, maxStepMs: 0, slowest: '', replayMs: 0, remote: false, frame: { ms: 0, what: '' } };
   /** Tiles asked of the worker and not yet come back: id -> the layer waiting for it. */
   private asked = new Map<number, { key: string; layer: TileLayer }>();
   private ids = 0;
@@ -306,6 +306,10 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
 
   /** One slice of a layer's build, timed. */
   private step(q: { key: string; layer: LayerName }, layer: TileLayer, budgetMs: number) {
+    // (What this slice is, for the timing graph's note on a long frame:
+    // with the worker, a near tile's islands worked out here, or a finished
+    // tile made real; without it, the tile built here.)
+    const what = !this.remote ? 'building a tile here' : layer.ops === undefined ? 'islands near the car' : 'making a tile real';
     const s0 = performance.now();
     if (layer.job!.next().done) {
       layer.job = null;
@@ -313,6 +317,7 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
     }
     layer.steps++;
     const ms = performance.now() - s0;
+    if (ms > this.stats.frame.ms) this.stats.frame = { ms, what: `${what} (${q.layer} ${q.key})` };
     if (budgetMs !== Infinity && ms > this.stats.maxStepMs) {
       this.stats.maxStepMs = ms;
       this.stats.slowest = `${q.key}#${layer.steps}`;
@@ -380,6 +385,7 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
   private lastPlan = { x: Infinity, z: Infinity };
   /** Call every frame with the camera (or car) position. */
   update(x: number, z: number, budgetMs = 3) {
+    this.stats.frame = { ms: 0, what: '' };
     if (Math.hypot(x - this.lastPlan.x, z - this.lastPlan.z) > 25) {
       this.lastPlan = { x, z };
       this.plan(x, z);

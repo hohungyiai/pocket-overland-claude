@@ -6,6 +6,7 @@ export class PerfOverlay {
   private steps = new Uint8Array(180);
   private i = 0;
   private hitches: number[] = [];
+  private worker = false;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private label: HTMLElement;
@@ -28,7 +29,28 @@ export class PerfOverlay {
     if (new URLSearchParams(location.search).has('debug')) toggle.dispatchEvent(new PointerEvent('pointerdown'));
   }
 
+  /**
+   * What the last frame's own work took, by part, so a long frame can say
+   * why. (A frame's gap is mostly the work of the frame before it; what the
+   * parts leave unexplained is the browser's own: drawing on the GPU, new
+   * meshes sent to it, or clearing memory.)
+   */
+  private parts = { map: 0, physics: 0, draw: 0, other: 0, slice: '', newMeshes: 0, worker: false };
+  private why: string[] = [];
+  frameParts(p: { map: number; physics: number; draw: number; other: number; slice: string; newMeshes: number; worker: boolean }) {
+    this.parts = p;
+  }
+
   record(dtMs: number, physicsSteps: number, now: number) {
+    if (dtMs > 40) {
+      const p = this.parts;
+      const ours = p.map + p.physics + p.draw + p.other;
+      this.why.unshift(
+        `${dtMs.toFixed(0)} ms: map ${p.map.toFixed(0)}${p.slice ? ` (${p.slice})` : ''} · physics ${p.physics.toFixed(0)} · draw ${p.draw.toFixed(0)} · game ${p.other.toFixed(0)} · browser ${Math.max(0, dtMs - ours).toFixed(0)}${p.newMeshes ? ` · ${p.newMeshes} new meshes` : ''}`,
+      );
+      this.why.length = Math.min(this.why.length, 4);
+    }
+    this.worker = this.parts.worker;
     this.times[this.i] = dtMs;
     this.steps[this.i] = physicsSteps;
     this.i = (this.i + 1) % this.times.length;
@@ -62,6 +84,9 @@ export class PerfOverlay {
     ctx.lineTo(canvas.width, y);
     ctx.stroke();
     ctx.setLineDash([]);
-    this.label.textContent = `worst ${worst.toFixed(0)} ms · hitches (>25 ms) in last 10 s: ${this.hitches.length}`;
+    this.label.textContent = [
+      `worst ${worst.toFixed(0)} ms · hitches (>25 ms) in last 10 s: ${this.hitches.length} · map built ${this.worker ? 'in the background' : 'on the page'}`,
+      ...this.why,
+    ].join('\n');
   }
 }
