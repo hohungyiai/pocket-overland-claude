@@ -89,7 +89,7 @@ export interface Course {
    */
   idle?(): boolean;
   /** Tile streaming counters, for the debug overlay. */
-  streamStats?: () => { near: number; far: number; horizon: number; pending: number; maxStepMs: number };
+  streamStats?: () => { near: number; far: number; horizon: number; pending: number; maxStepMs: number; remote?: boolean; frame?: { ms: number; what: string } };
   /**
    * Trail coaching, called a few times a second with the car's state:
    * a tip to show now (after a stall), a message to say once, and the name

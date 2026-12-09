@@ -54,6 +54,7 @@ canvas { display: block; }
 .perf-label {
   position: absolute; left: max(254px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top));
   font-size: 10px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.6); display: none; pointer-events: none;
+  white-space: pre-line; max-width: calc(100vw - 270px);
 }
 
 .btn {
