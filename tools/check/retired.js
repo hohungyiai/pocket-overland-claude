@@ -49,19 +49,25 @@ window.__checkRetiredSaves = async () => {
     const c = list[0];
     g.course.prepareAt?.(c.x, c.z);
     g.car.placeAt({ x: c.x, y: c.y + 0.3, z: c.z }, c.yaw);
+    // (Every tile the car's body could reach: a spot 0.4 m from a tile's
+    // edge, -274.5, -600.4, met a collider of the tile beside it while that
+    // one was still coming in.)
+    const built = (x, z) => !g.course.solidAt || [[0, 0], [-2, -2], [2, -2], [-2, 2], [2, 2]].every(([dx, dz]) => g.course.solidAt(x + dx, z + dz));
     for (const l of list) {
-      for (const t0 = performance.now(); g.course.solidAt && !g.course.solidAt(l.x, l.z) && performance.now() - t0 < 60000; ) await new Promise((r) => setTimeout(r, 50));
-      if (g.course.solidAt && !g.course.solidAt(l.x, l.z)) unbuilt++;
+      for (const t0 = performance.now(); !built(l.x, l.z) && performance.now() - t0 < 60000; ) await new Promise((r) => setTimeout(r, 50));
+      if (!built(l.x, l.z)) unbuilt++;
     }
     // (One physics step: queries only meet what the world has taken in.)
     g.world.step();
     for (const l of list) {
       const where = { x: +l.from[0].toFixed(1), z: +l.from[1].toFixed(1), to: [+l.x.toFixed(1), +l.z.toFixed(1), +l.y.toFixed(1)] };
-      // Ground under it, near the height the car is put at (a road's bed
-      // lies about 0.2 m over the land's height there).
+      // Ground under it, near the height the car is put at. (The game puts
+      // the car at the land's height, and a road's bed lies up to 0.64 m
+      // over it: at six such spots the car lifted onto the road and settled
+      // there, still, 0.92 m over it, 10 Dec. Under the land, it drops.)
       const down = g.world.castRay(new R.Ray({ x: l.x, y: l.y + 3, z: l.z }, { x: 0, y: -1, z: 0 }), 6, true, flags, undefined, undefined, g.car.body);
       const top = down ? l.y + 3 - down.timeOfImpact : -Infinity;
-      if (Math.abs(top - l.y) > 0.5) {
+      if (top < l.y - 0.5 || top > l.y + 0.8) {
         bad.push({ ...where, field: 'no ground at the height the car is put at', over: +Math.min(9, Math.abs(top - l.y)).toFixed(2) });
         continue;
       }
@@ -70,10 +76,10 @@ window.__checkRetiredSaves = async () => {
       // own fall, not of walls).
       let hit = null;
       g.world.intersectionsWithShape({ x: l.x, y: top + 0.95, z: l.z }, rot, body, (co) => {
-        hit = co.handle;
+        hit = co.shape.type;
         return false;
       }, flags, undefined, undefined, g.car.body);
-      if (hit !== null) bad.push({ ...where, field: 'something solid where the car goes', over: 1 });
+      if (hit !== null) bad.push({ ...where, field: `something solid where the car goes (shape type ${hit})`, over: 1 });
     }
   }
   if (unbuilt) bad.push({ field: `${unbuilt} spots never built (looked at blind)`, over: 1 });
