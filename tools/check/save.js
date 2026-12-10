@@ -44,6 +44,15 @@ window.__checkSaveCodes = () => {
   samples++;
   const linked = s.decodeCode(s.encodeCode({ course: 'pasirris', x: 3, z: 4, yaw: 0, label: '', odo: 0, savedAt: 1795000000000, backupOdo: 0, backupAt: 0 }));
   if (linked?.course !== 'whole' || linked.x !== 3 || linked.z !== 4) bad.push({ field: 'old-layout save code opens on whole', got: linked?.course, over: 1 });
+  // (Such a spot is checked against the new roads where it is opened: see
+  // landRetired in save.ts and retired.js. The mark that says so stays on
+  // the save, its spot, and a code made from it; a save made on whole has none.)
+  samples++;
+  if (!moved?.retired || !moved?.spots?.whole?.retired || moved?.spots?.eastcoast?.retired || !linked?.retired) bad.push({ field: 'old-layout save, spot and code marked as from a retired drive', got: [moved?.retired, moved?.spots?.whole?.retired, linked?.retired], over: 1 });
+  samples++;
+  const again = s.decodeCode(s.encodeCode(moved));
+  const fresh = s.decodeCode(s.encodeCode({ course: 'whole', x: 3, z: 4, yaw: 0, label: '', odo: 0, savedAt: 1795000000000, backupOdo: 0, backupAt: 0 }));
+  if (!again?.retired || fresh?.retired) bad.push({ field: 'the retired mark survives a save code, and only a retired save has it', got: [again?.retired, fresh?.retired], over: 1 });
   // The save from before this change (camp only).
   samples++;
   const old = s.normalise({ course: 'eastcoast', camp: 'g', label: 'Camp Area G', x: 5, z: 6, yaw: 1, style: 'detailed', savedAt: 1 });
@@ -56,6 +65,8 @@ window.__checkAutosave = () => {
   const p = g.car.mesh.position;
   // Your place on another drive (a camp on Ubin, say) must survive a save here.
   (g.journey.spots ??= {}).ubintrail = { x: 1, z: 2, yaw: 0, label: 'Endut Senin camp', camp: 'endut', savedAt: 1 };
+  // (A journey opened from a retired drive's save: saved here, it is this drive's own.)
+  g.journey.retired = true;
   const ok = g.autosave();
   const j = g.save.loadJourney();
   const off = j ? Math.hypot(j.x - p.x, j.z - p.z) : 999;
@@ -65,6 +76,7 @@ window.__checkAutosave = () => {
   const course = new URLSearchParams(location.search).get('course');
   if (j && j.course !== course) bad.push({ field: 'course', got: j.course, over: 1 });
   if (j && j.course !== 'ubintrail' && j.spots?.ubintrail?.camp !== 'endut') bad.push({ field: 'the place on another drive was lost', over: 1 });
+  if (j?.retired || j?.spots?.[course]?.retired) bad.push({ field: 'still marked as from a retired drive after saving here', over: 1 });
   if (j && Math.hypot((j.spots?.[course]?.x ?? 1e9) - p.x, (j.spots?.[course]?.z ?? 1e9) - p.z) > 0.5) bad.push({ field: 'this drive\'s own place', over: 1 });
   delete g.journey.spots.ubintrail;
   g.autosave();
