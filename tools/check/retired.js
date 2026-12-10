@@ -57,20 +57,25 @@ window.__checkRetiredSaves = async () => {
     g.world.step();
     for (const l of list) {
       const where = { x: +l.from[0].toFixed(1), z: +l.from[1].toFixed(1), to: [+l.x.toFixed(1), +l.z.toFixed(1), +l.y.toFixed(1)] };
-      // Nothing solid where the car's body goes (a 1.8 m square column from
-      // 0.25 to 1.45 m over the road: clear of kerbs, not of walls).
+      // Ground under it, near the height the car is put at (a road's bed
+      // lies about 0.2 m over the land's height there).
+      const down = g.world.castRay(new R.Ray({ x: l.x, y: l.y + 3, z: l.z }, { x: 0, y: -1, z: 0 }), 6, true, flags, undefined, undefined, g.car.body);
+      const top = down ? l.y + 3 - down.timeOfImpact : -Infinity;
+      if (Math.abs(top - l.y) > 0.5) {
+        bad.push({ ...where, field: 'no ground at the height the car is put at', over: +Math.min(9, Math.abs(top - l.y)).toFixed(2) });
+        continue;
+      }
+      // Nothing solid where the car's body goes: a 1.8 m square column from
+      // 0.35 to 1.55 m over the road there (clear of kerbs and the road's
+      // own fall, not of walls).
       let hit = null;
-      g.world.intersectionsWithShape({ x: l.x, y: l.y + 0.85, z: l.z }, rot, body, (co) => {
+      g.world.intersectionsWithShape({ x: l.x, y: top + 0.95, z: l.z }, rot, body, (co) => {
         hit = co.handle;
         return false;
       }, flags, undefined, undefined, g.car.body);
       if (hit !== null) bad.push({ ...where, field: 'something solid where the car goes', over: 1 });
-      // Ground under it, at the height the car is put at.
-      const down = g.world.castRay(new R.Ray({ x: l.x, y: l.y + 3, z: l.z }, { x: 0, y: -1, z: 0 }), 6, true, flags, undefined, undefined, g.car.body);
-      const top = down ? l.y + 3 - down.timeOfImpact : -Infinity;
-      if (Math.abs(top - l.y) > 0.5) bad.push({ ...where, field: 'no ground at the height the car is put at', over: +Math.min(9, Math.abs(top - l.y)).toFixed(2) });
     }
   }
   if (unbuilt) bad.push({ field: `${unbuilt} spots never built (looked at blind)`, over: 1 });
-  return { samples: lands.length, bad: bad.length, worst: bad.slice(0, 30), moved, cells: cells.size };
+  return { samples: lands.length, bad: bad.length, worst: bad, moved, cells: cells.size };
 };
