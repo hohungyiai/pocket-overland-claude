@@ -44,7 +44,7 @@ function oneCourse() {
   for (const id of RETIRED) if (!new RegExp(`${id}: '${MAIN_COURSE}'`).test(save)) bad.push(`save.ts: saves on retired ${id} do not move to ${MAIN_COURSE}`);
   return bad;
 }
-const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js', 'finish.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'] };
+const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js', 'finish.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'], 'retired.js': ['retired-points.js'] };
 const CHECKS = [
   // [name, file, function, limit on the worst sample (m), known spots]
   // A check with known spots passes while it finds no more than that many:
@@ -59,6 +59,8 @@ const CHECKS = [
   // Saving (save.ts): codes round-trip, a damaged code is refused, the autosave holds the car's spot.
   ['A save code gives back the same journey, and a damaged or cut-short code is refused', 'save.js', '__checkSaveCodes', 0],
   ['The autosave keeps the car\'s spot, and your place on other drives', 'save.js', '__checkAutosave', 0.5],
+  // (A save from the retired old layout opened inside a block, reviewer 10 Dec: see retired.js.)
+  ['A save, link or code from the retired old Pasir Ris layout puts the car on a road, clear of anything solid', 'retired.js', '__checkRetiredSaves', 0],
   ['No frame draws more than the budget, anywhere on the map', 'perf.js', '__checkDrawn', 0],
   ['No slice of map building holds a frame up for more than 100 ms', 'perf.js', '__checkSlices', 0],
   // (Plan "Build the map in the background", step 2: tiles built in a worker.)
@@ -339,7 +341,7 @@ const CHECKS = [
     // worker's copy of the course beside them ran out, 8 Dec (V8 out of
     // memory at 3.1 GB, the see-through check). That the worker builds
     // every tile as the page does is a check of its own (worker.js).)
-    const WITH_WORKER = new Set(['perf.js', 'save.js', 'worker.js', 'ride.js', 'drive.js', 'routes.js', 'walk.js', 'fuel.js', 'garage.js']);
+    const WITH_WORKER = new Set(['perf.js', 'save.js', 'worker.js', 'ride.js', 'drive.js', 'routes.js', 'walk.js', 'fuel.js', 'garage.js', 'retired.js']);
     let workerOn = true;
     const FRESH = new Set(['__checkWatertight', '__checkIslandTops', '__checkLevelIslands', '__checkLevelIslandHoles', '__checkLawnSeams', '__checkLawnFolds', '__checkLawnInIsland']);
     for (const [name, file, fn, limit, knownAt = 0] of CHECKS) {

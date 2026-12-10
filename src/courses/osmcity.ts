@@ -16156,6 +16156,20 @@ export async function buildPasirRisCourse(
     prepareAt(x, z) {
       streamer.prepare(x, z);
     },
+    onRoad(x, z, y) {
+      // Well on a road's paving (a car's half width in from its edge): a
+      // bridge deck's when the height given is up on one, else a road on
+      // the ground. (Asked of a spot saved on a retired drive: see
+      // landRetired in save.ts.)
+      const g = heightAt(x, z);
+      const up = y !== undefined && y > g + 2;
+      let inside = -Infinity;
+      roads.each(x, z, 30, (i, seg, u, d) => {
+        if (up ? !hasProfile[i] : isDeck[i]) return;
+        inside = Math.max(inside, halfNear(i, seg, u) - d);
+      });
+      return inside > 1;
+    },
     safeSpot(x, z) {
       // The nearest point on a proper road (not a service lane), on dry ground.
       for (const R of [60, 200, 600, 2000]) {

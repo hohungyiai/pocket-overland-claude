@@ -14,7 +14,7 @@ import { Controls } from './controls';
 import { PerfOverlay } from './perf';
 import { Weather } from './weather';
 import { Camps } from './camp';
-import { PREVIEW, retiredCourse, loadJourney, saveJourney, spotOf, checkStorage, storageWarning, backupPanel, restorePanel, describe, encodeCode, decodeCode, normalise, type Journey, type StorageHealth } from './save';
+import { PREVIEW, retiredCourse, isRetired, landRetired, loadJourney, saveJourney, spotOf, checkStorage, storageWarning, backupPanel, restorePanel, describe, encodeCode, decodeCode, normalise, type Journey, type StorageHealth } from './save';
 import { Fuel, CRAWL_SPEED, distText, onForecourt } from './fuel';
 import { SURFACES } from './courses/types';
 import { Stations } from './station';
@@ -235,10 +235,13 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     });
   });
 
-  if (at) {
+  // (A spot saved on a retired drive is kept only where it lies on a road
+  // of this one: see landRetired.)
+  const land = at && (fromRetired ? landRetired(course, at.x, at.z, at.yaw, at.y) : at);
+  if (at && land) {
     // (A saved height puts the car back on the bridge deck it was on, not the ground below.)
-    const y = at.y !== undefined && course.surfaceY ? course.surfaceY(at.x, at.z, at.y) : course.heightAt(at.x, at.z);
-    car.placeAt(new THREE.Vector3(at.x, y, at.z), at.yaw);
+    const y = land.y !== undefined && course.surfaceY ? course.surfaceY(land.x, land.z, land.y) : course.heightAt(land.x, land.z);
+    car.placeAt(new THREE.Vector3(land.x, y, land.z), land.yaw);
     camMode = at.cam % camModes.length;
   }
 
@@ -385,6 +388,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       savedAt: Date.now(),
     });
     if (!journey.camp) delete journey.camp;
+    // (Saved on this drive now, so no longer a retired drive's spot.)
+    delete journey.retired;
     (journey.spots ??= {})[courseId] = spotOf(journey);
     lastSaved = { x: p.x, z: p.z, camp: journey.camp ?? '' };
     return saveJourney(journey);
@@ -832,7 +837,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   requestAnimationFrame(frame);
 
   // Handy for testing in the console.
-  Object.assign(window, { game: { fly, RAPIER, car, course, controls, world, renderer, scene, camera, weather, camps, sim, journey, autosave, openBackup, fuel, stations, garages, enterGarage, save: { encodeCode, decodeCode, normalise, loadJourney } } });
+  Object.assign(window, { game: { fly, RAPIER, car, course, controls, world, renderer, scene, camera, weather, camps, sim, journey, autosave, openBackup, fuel, stations, garages, enterGarage, save: { encodeCode, decodeCode, normalise, loadJourney, landRetired, fromRetired } } });
 }
 
 // ---- Course picker ----
@@ -868,12 +873,15 @@ const at =
   (atParts.length === 4 || atParts.length === 5) && atParts.every(Number.isFinite)
     ? { x: atParts[0], z: atParts[1], yaw: atParts[2], cam: atParts[3], y: atParts[4] }
     : null;
+// The spot comes from a retired drive: a link naming it, or a save made on it.
+const fromRetired = isRetired(params.get('course')) || params.get('retired') === '1';
 // Checked once, before the menu shows and before a drive starts.
 const health$: Promise<StorageHealth> = checkStorage();
-const continueFrom = (j: Pick<Journey, 'course' | 'x' | 'z' | 'yaw' | 'y' | 'style'>) => {
+const continueFrom = (j: Pick<Journey, 'course' | 'x' | 'z' | 'yaw' | 'y' | 'style' | 'retired'>) => {
   const course = retiredCourse(j.course);
   if (!(course in COURSES)) return;
   const q = new URLSearchParams({ course, style: j.style ?? 'detailed', at: [j.x, j.z, j.yaw, 0, ...(j.y !== undefined ? [j.y] : [])].map((v) => +v.toFixed(2)).join(',') });
+  if (j.retired || isRetired(j.course)) q.set('retired', '1');
   location.replace(`${location.pathname}?${q}`);
 };
 if (chosen && chosen in COURSES) go(chosen as CourseId);
@@ -923,6 +931,7 @@ else {
     Object.assign(j, { course: g.courses[0], x: g.x, z: g.z, yaw: g.yaw, label: `${g.name} Garage`, home: g.id, garages: [...new Set([...(j.garages ?? []), g.id])], savedAt: Date.now() });
     delete j.y;
     delete j.camp;
+    delete j.retired;
     saveJourney(j);
     continueFrom(j);
   };
