@@ -3,6 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { buildUbinCourse } from './courses/ubin';
 import { buildEastCoastCourse } from './courses/eastcoast';
 import { buildPasirRisCourse } from './courses/osmcity';
+import { MAIN_MAP } from './courses/main-course';
 import { buildUbinTrailCourse } from './courses/ubintrail';
 import { CHEK_JAWA, PUAKA } from './courses/ubintrail/trails';
 import { skyTexture, type ArtStyle } from './courses/detail';
@@ -13,7 +14,7 @@ import { Controls } from './controls';
 import { PerfOverlay } from './perf';
 import { Weather } from './weather';
 import { Camps } from './camp';
-import { PREVIEW, loadJourney, saveJourney, spotOf, checkStorage, storageWarning, backupPanel, restorePanel, describe, encodeCode, decodeCode, normalise, type Journey, type StorageHealth } from './save';
+import { PREVIEW, retiredCourse, isRetired, landRetired, loadJourney, saveJourney, spotOf, checkStorage, storageWarning, backupPanel, restorePanel, describe, encodeCode, decodeCode, normalise, type Journey, type StorageHealth } from './save';
 import { Fuel, CRAWL_SPEED, distText, onForecourt } from './fuel';
 import { SURFACES } from './courses/types';
 import { Stations } from './station';
@@ -24,14 +25,17 @@ import './style.css';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const COURSES = {
-  pasirris: buildPasirRisCourse,
   // Road redraw trial: the streets round the TPE / PIE / Upper Changi Road
   // East interchange, built by the same builder from a redrawn network.
   trial: ((scene, world, RAPIER, opts) =>
     buildPasirRisCourse(scene, world, RAPIER, { ...opts, map: 'maps/trial-ucre.json', name: 'Road trial: Upper Changi interchange', startAt: [1870, 1759] })) as typeof buildPasirRisCourse,
-  // The same redraw over the whole map: a preview beside today's map.
+  // Pasir Ris & Tampines: the whole map with every road redrawn as one
+  // continuous line. The drive Start your journey and the home garage open
+  // (MAIN_COURSE), and the one every check and review runs on. (The old
+  // layout, course id 'pasirris', is retired: its saves and links open here
+  // at the same spot, see RETIRED in save.ts.)
   whole: ((scene, world, RAPIER, opts) =>
-    buildPasirRisCourse(scene, world, RAPIER, { ...opts, map: 'maps/east-redrawn.json', name: 'Redrawn roads: the whole map (preview)' })) as typeof buildPasirRisCourse,
+    buildPasirRisCourse(scene, world, RAPIER, { ...opts, map: MAIN_MAP, name: 'Pasir Ris & Tampines' })) as typeof buildPasirRisCourse,
   // The nose test bench (tools/noses): only the island ends in
   // tools/noses/cases.json, cut from the redrawn map where they stand, so a
   // nose fix is proven on them in minutes. Not in the menu: ?course=noses.
@@ -231,10 +235,13 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     });
   });
 
-  if (at) {
+  // (A spot saved on a retired drive is kept only where it lies on a road
+  // of this one: see landRetired.)
+  const land = at && (fromRetired ? landRetired(course, at.x, at.z, at.yaw, at.y) : at);
+  if (at && land) {
     // (A saved height puts the car back on the bridge deck it was on, not the ground below.)
-    const y = at.y !== undefined && course.surfaceY ? course.surfaceY(at.x, at.z, at.y) : course.heightAt(at.x, at.z);
-    car.placeAt(new THREE.Vector3(at.x, y, at.z), at.yaw);
+    const y = land.y !== undefined && course.surfaceY ? course.surfaceY(land.x, land.z, land.y) : course.heightAt(land.x, land.z);
+    car.placeAt(new THREE.Vector3(land.x, y, land.z), land.yaw);
     camMode = at.cam % camModes.length;
   }
 
@@ -381,6 +388,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       savedAt: Date.now(),
     });
     if (!journey.camp) delete journey.camp;
+    // (Saved on this drive now, so no longer a retired drive's spot.)
+    delete journey.retired;
     (journey.spots ??= {})[courseId] = spotOf(journey);
     lastSaved = { x: p.x, z: p.z, camp: journey.camp ?? '' };
     return saveJourney(journey);
@@ -828,7 +837,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
   requestAnimationFrame(frame);
 
   // Handy for testing in the console.
-  Object.assign(window, { game: { fly, RAPIER, car, course, controls, world, renderer, scene, camera, weather, camps, sim, journey, autosave, openBackup, fuel, stations, garages, enterGarage, save: { encodeCode, decodeCode, normalise, loadJourney } } });
+  Object.assign(window, { game: { fly, RAPIER, car, course, controls, world, renderer, scene, camera, weather, camps, sim, journey, autosave, openBackup, fuel, stations, garages, enterGarage, save: { encodeCode, decodeCode, normalise, loadJourney, landRetired, fromRetired } } });
 }
 
 // ---- Course picker ----
@@ -847,7 +856,7 @@ const go = (id: CourseId) => {
     ),
   );
 };
-const chosen = params.get('course');
+const chosen = retiredCourse(params.get('course'));
 // (The preview copy says so on its menu: see save.ts.)
 if (PREVIEW) {
   document.title = 'Pocket Overland (preview)';
@@ -864,11 +873,15 @@ const at =
   (atParts.length === 4 || atParts.length === 5) && atParts.every(Number.isFinite)
     ? { x: atParts[0], z: atParts[1], yaw: atParts[2], cam: atParts[3], y: atParts[4] }
     : null;
+// The spot comes from a retired drive: a link naming it, or a save made on it.
+const fromRetired = isRetired(params.get('course')) || params.get('retired') === '1';
 // Checked once, before the menu shows and before a drive starts.
 const health$: Promise<StorageHealth> = checkStorage();
-const continueFrom = (j: Pick<Journey, 'course' | 'x' | 'z' | 'yaw' | 'y' | 'style'>) => {
-  if (!(j.course in COURSES)) return;
-  const q = new URLSearchParams({ course: j.course, style: j.style ?? 'detailed', at: [j.x, j.z, j.yaw, 0, ...(j.y !== undefined ? [j.y] : [])].map((v) => +v.toFixed(2)).join(',') });
+const continueFrom = (j: Pick<Journey, 'course' | 'x' | 'z' | 'yaw' | 'y' | 'style' | 'retired'>) => {
+  const course = retiredCourse(j.course);
+  if (!(course in COURSES)) return;
+  const q = new URLSearchParams({ course, style: j.style ?? 'detailed', at: [j.x, j.z, j.yaw, 0, ...(j.y !== undefined ? [j.y] : [])].map((v) => +v.toFixed(2)).join(',') });
+  if (j.retired || isRetired(j.course)) q.set('retired', '1');
   location.replace(`${location.pathname}?${q}`);
 };
 if (chosen && chosen in COURSES) go(chosen as CourseId);
@@ -918,6 +931,7 @@ else {
     Object.assign(j, { course: g.courses[0], x: g.x, z: g.z, yaw: g.yaw, label: `${g.name} Garage`, home: g.id, garages: [...new Set([...(j.garages ?? []), g.id])], savedAt: Date.now() });
     delete j.y;
     delete j.camp;
+    delete j.retired;
     saveJourney(j);
     continueFrom(j);
   };

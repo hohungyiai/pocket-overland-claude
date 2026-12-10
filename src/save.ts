@@ -17,6 +17,8 @@ export interface Spot {
   camp?: string;
   style?: string;
   savedAt: number;
+  /** Saved on a retired drive: see landRetired. */
+  retired?: boolean;
 }
 
 export interface Journey {
@@ -46,6 +48,8 @@ export interface Journey {
   spots?: Record<string, Spot>;
   /** When saved (ms since 1970). */
   savedAt: number;
+  /** The spot above was saved on a retired drive: see landRetired. */
+  retired?: boolean;
   /** Distance and time at the last backup (save code made). */
   backupOdo: number;
   backupAt: number;
@@ -62,13 +66,43 @@ const KEY = PREVIEW ? 'pocket-overland-preview-save' : 'pocket-overland-save';
 
 const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
+/**
+ * Drives retired for another on the same ground, by course id: their saves,
+ * spots and restore links open on the new one at the same x, z (the old
+ * Pasir Ris & Tampines layout gave way to its redrawn roads, 26 Nov).
+ */
+const RETIRED: Record<string, string> = { pasirris: 'whole' };
+export const retiredCourse = <T extends string | null>(c: T): T => ((c !== null && RETIRED[c]) || c) as T;
+export const isRetired = (c: string | null) => c !== null && c in RETIRED;
+
+/**
+ * Where the car goes for a spot saved on a retired drive. The new drive's
+ * roads are not the old one's: the redrawn map has 222 service lanes where
+ * the old one had 6,124, and a lane that ran under a block's void deck may
+ * be gone, the block closed. A save there (3498, -2009.7) put the car inside
+ * the block (reviewer, 10 Dec). So the spot is kept only where it lies on a
+ * road of the new drive; otherwise the car goes to the nearest proper road.
+ */
+export function landRetired(
+  course: { onRoad?(x: number, z: number, y?: number): boolean; safeSpot?(x: number, z: number): { x: number; z: number; yaw: number } | null },
+  x: number,
+  z: number,
+  yaw: number,
+  y?: number,
+): { x: number; z: number; yaw: number; y?: number; moved: boolean } | null {
+  if (!course.onRoad || course.onRoad(x, z, y)) return { x, z, yaw, y, moved: false };
+  const s = course.safeSpot?.(x, z);
+  return s ? { ...s, moved: true } : null;
+}
+
 /** Cleans a stored or decoded save; also reads the older camp-only save. */
 export function normalise(s: unknown): Journey | null {
   if (!s || typeof s !== 'object') return null;
   const o = s as Record<string, unknown>;
   if (typeof o.course !== 'string' || typeof o.x !== 'number' || typeof o.z !== 'number') return null;
   const j: Journey = {
-    course: o.course,
+    course: retiredCourse(o.course),
+    ...(isRetired(o.course) || o.retired === true ? { retired: true } : {}),
     x: num(o.x),
     z: num(o.z),
     yaw: num(o.yaw),
@@ -93,7 +127,10 @@ export function normalise(s: unknown): Journey | null {
       if (typeof v.y === 'number') sp.y = v.y;
       if (typeof v.camp === 'string') sp.camp = v.camp;
       if (typeof v.style === 'string') sp.style = v.style;
-      j.spots[k] = sp;
+      if (isRetired(k) || v.retired === true) sp.retired = true;
+      // (A retired drive's spot moves to its successor; with both, the newer.)
+      const id = retiredCourse(k);
+      if (!(id in j.spots) || j.spots[id].savedAt < sp.savedAt) j.spots[id] = sp;
     }
   // (The latest drive's spot is always among them, from older saves too.)
   j.spots[j.course] ??= spotOf(j);
@@ -105,6 +142,7 @@ export const spotOf = (j: Journey): Spot => {
   if (j.y !== undefined) s.y = j.y;
   if (j.camp) s.camp = j.camp;
   if (j.style) s.style = j.style;
+  if (j.retired) s.retired = true;
   return s;
 };
 
@@ -237,6 +275,9 @@ export function encodeCode(j: Journey): string {
     Math.round(j.savedAt / 1000),
     j.y === undefined ? null : r1(j.y),
     Math.round((j.dust ?? 0) * 100) / 100,
+    // (A code made before the car has moved off a retired drive's spot says
+    // so, so that the spot is checked again where the code is restored.)
+    ...(j.retired ? [1] : []),
   ];
   const body = toB64(JSON.stringify(arr));
   return `${PREFIX}-${body}.${check(body)}`;
@@ -264,6 +305,7 @@ export function decodeCode(code: string): Journey | null {
       savedAt: a[11] * 1000,
       y: a[12] ?? undefined,
       dust: a[13] ?? 0,
+      retired: a[14] === 1,
     });
     if (j) {
       // A restored code counts as backed up where it was made.

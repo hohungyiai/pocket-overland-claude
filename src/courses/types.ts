@@ -72,6 +72,8 @@ export interface Course {
   update?(time: number, dt: number, camera?: { x: number; z: number }, player?: { x: number; z: number }): void;
   /** Nearest safe place to put the car back (on a road, out of the water), if the course knows one. */
   safeSpot?(x: number, z: number): { x: number; z: number; yaw: number } | null;
+  /** Whether (x, z) lies well on a road's paving (a bridge deck's, when height y is up on one). */
+  onRoad?(x: number, z: number, y?: number): boolean;
   /** On or beside a trail obstacle: where to start it again (a little before it, facing along the trail). */
   retryAt?(x: number, z: number): { x: number; z: number; yaw: number; label: string } | null;
   /** Height of whatever the car can stand on at (x, z) near height y: a bridge deck, else the ground. */

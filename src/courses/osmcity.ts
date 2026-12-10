@@ -128,6 +128,8 @@ function simplifyLines(P: Paths64, tol: number): Paths64 {
 const STEP_FAR = 20;
 const G = 4; // raster cell for land use, metres
 const WB = { minX: -3600, maxX: 3600, minZ: -3600, maxZ: 3600 };
+/** Inside the built world, 10 m in from its edge (no tile is built past it). */
+const inWorld = (x: number, z: number) => x > WB.minX + 10 && x < WB.maxX - 10 && z > WB.minZ + 10 && z < WB.maxZ - 10;
 const RW = (WB.maxX - WB.minX) / G;
 const RH = (WB.maxZ - WB.minZ) / G;
 
@@ -16156,21 +16158,45 @@ export async function buildPasirRisCourse(
     prepareAt(x, z) {
       streamer.prepare(x, z);
     },
+    onRoad(x, z, y) {
+      // Well on a road's paving (a car's half width in from its edge): a
+      // bridge deck's when the height given is up on one, else a road on
+      // the ground; and inside the built world. (Asked of a spot saved on a
+      // retired drive: see landRetired in save.ts.)
+      if (!inWorld(x, z)) return false;
+      const g = heightAt(x, z);
+      const up = y !== undefined && y > g + 2;
+      let inside = -Infinity;
+      roads.each(x, z, 30, (i, seg, u, d) => {
+        if (up ? !hasProfile[i] : isDeck[i]) return;
+        inside = Math.max(inside, halfNear(i, seg, u) - d);
+      });
+      return inside > 1;
+    },
     safeSpot(x, z) {
-      // The nearest point on a proper road (not a service lane), on dry ground.
+      // The nearest point on a proper road (not a service lane), on dry
+      // ground, inside the built world.
       for (const R of [60, 200, 600, 2000]) {
-        const r = roads.nearest(x, z, R, (i) => rankOf(edges[i].cls) >= 1 && !isDeck[i] && !embank[i]);
-        if (!r) continue;
-        const pts = EP[r.line];
-        const a = pts[r.seg];
-        const b = pts[r.seg + 1];
-        const px = a[0] + (b[0] - a[0]) * r.u;
-        const pz = a[1] + (b[1] - a[1]) * r.u;
-        // (Asked the way the car asks whether it is in the water. A road's
-        // bed lies a little below the land around it, so "lower than the
-        // land" ruled out every road, and no spot was ever found.)
-        if (/water/i.test(surfaceAt(px, pz, heightAt(px, pz)).name)) continue;
-        return { x: px, z: pz, yaw: Math.atan2(-(b[1] - a[1]), b[0] - a[0]) };
+        const near: { d: number; px: number; pz: number; yaw: number }[] = [];
+        roads.each(x, z, R, (i, seg, u, d) => {
+          if (rankOf(edges[i].cls) < 1 || isDeck[i] || embank[i]) return;
+          const a = EP[i][seg];
+          const b = EP[i][seg + 1];
+          const px = a[0] + (b[0] - a[0]) * u;
+          const pz = a[1] + (b[1] - a[1]) * u;
+          // (The map's roads run on past the world's edge, where no tile is
+          // ever built: an old save at 3685.3, 3152.9 lay on one, with
+          // nothing under it. Reviewer's retired-save points, 10 Dec.)
+          if (inWorld(px, pz)) near.push({ d, px, pz, yaw: Math.atan2(-(b[1] - a[1]), b[0] - a[0]) });
+        });
+        near.sort((p, q) => p.d - q.d);
+        for (const n of near.slice(0, 40)) {
+          // (Asked the way the car asks whether it is in the water. A road's
+          // bed lies a little below the land around it, so "lower than the
+          // land" ruled out every road, and no spot was ever found.)
+          if (/water/i.test(surfaceAt(n.px, n.pz, heightAt(n.px, n.pz)).name)) continue;
+          return { x: n.px, z: n.pz, yaw: n.yaw };
+        }
       }
       return null;
     },
