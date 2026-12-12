@@ -184,13 +184,15 @@ export class TileStreamer<K extends TileKit | TileRecorder = TileKit> {
    */
   private *remoteJob(q: { layer: LayerName; i: number; j: number }, layer: TileLayer): Generator<void, void, void> {
     const r = this.record!;
-    const w = r.warm?.(q.layer, q.i, q.j);
-    if (w) yield* w;
     while (layer.ops === undefined) {
       layer.waiting = true;
       yield;
     }
     layer.waiting = false;
+    // (After the record: it brings the tile's islands, worked out in the
+    // worker, and this finds only any still missing.)
+    const w = r.warm?.(q.layer, q.i, q.j);
+    if (w) yield* w;
     const ops = layer.ops!;
     layer.ops = null;
     yield* replaySteps(ops, r.shared, this.scene, this.world, this.RAPIER, () => !!layer.hidden, r.onTag, layer, REPLAY_SLICE_MS);

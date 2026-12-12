@@ -173,6 +173,8 @@ export type TileBuilders = {
   shared: Shared;
   /** Build a tile as if it were the first (for the checks: see asFirst). */
   asFirst: <T>(f: () => T) => T;
+  /** A tile's islands as worked out in building it, by cell, to send the page (see seedIslands). */
+  islandsOf: (ti: number, tj: number) => [number, unknown][];
 };
 
 export async function buildPasirRisCourse(
@@ -7463,6 +7465,28 @@ export async function buildPasirRisCourse(
       return Math.min(sh / sw + ISL_UP, cap);
     }
     return -Infinity;
+  };
+  /** A tile's islands, by cell (each already worked out in building the tile). */
+  const islandsOf = (ti: number, tj: number): [number, Island[]][] => {
+    const n = TILE / ISL_CELL;
+    const out: [number, Island[]][] = [];
+    for (let a = 0; a < n; a++)
+      for (let b = 0; b < n; b++) {
+        const key = cellKey(ti * n + a, tj * n + b);
+        const got = islCells.get(key);
+        if (got) out.push([key, got]);
+      }
+    return out;
+  };
+  /**
+   * Islands the worker worked out in building a tile, taken as they are: the
+   * same code on the same map gives the same islands, and the page need not
+   * work them out again. (On the user's phone, 12 Dec, that took up to 17 ms
+   * of a frame, a cell at a time, on Tampines Viaduct: the one part of
+   * building a tile left on the page.)
+   */
+  const seedIslands = (cells: [number, Island[]][]) => {
+    for (const [key, list] of cells) if (!islCells.has(key)) islCells.set(key, list);
   };
   /** A tile's islands found ahead of its ground, a cell a slice (each joins its paving). */
   function* warmIslands(ti: number, tj: number): Generator<void, void, void> {
@@ -15782,8 +15806,9 @@ export async function buildPasirRisCourse(
     else if (kind.far) farTrees.add({ mesh, near: kind.geo, far: kind.far, x, z });
   };
   const builders = { near: builder('near'), far: builder('far'), horizon: builder('horizon') };
-  // (With the worker, a near tile's islands are still worked out here as it
-  // is built there: the height of the ground the car drives on reads them.)
+  // (With the worker, a near tile's islands come with its record, worked out
+  // there (seedIslands); any still missing then are worked out here, since
+  // the height of the ground the car drives on reads them.)
   const streamer = new TileStreamer(scene, world, RAPIER, builders, WB, undefined, {
     shared,
     onTag,
@@ -15794,12 +15819,16 @@ export async function buildPasirRisCourse(
   });
   // A tile's record as the worker builds it, and as it is built here (for
   // the check that the two are the same: tools/check/worker.js).
-  const workerAsks = new Map<number, (ops: Op[]) => void>();
+  const workerAsks = new Map<number, (ops: Op[], isl: [number, Island[]][]) => void>();
   let askId = 0;
+  let workerIsl: [number, Island[]][] = [];
   const workerRecord = (layer: Layer, i: number, j: number, first = false) =>
     new Promise<Op[]>((done) => {
       const id = --askId;
-      workerAsks.set(id, done);
+      workerAsks.set(id, (ops, isl) => {
+        workerIsl = isl;
+        done(ops);
+      });
       worker!.postMessage({ t: 'ask', id, layer, i, j, first });
     });
   const localRecord = (layer: Layer, i: number, j: number, first = false) => {
@@ -15825,9 +15854,12 @@ export async function buildPasirRisCourse(
       else if (m.t === 'failed' || m.t === 'error') return fail(m.why);
       else if (m.t === 'tile') {
         if (m.id < 0) {
-          workerAsks.get(m.id)?.(m.ops);
+          workerAsks.get(m.id)?.(m.ops, m.isl ?? []);
           workerAsks.delete(m.id);
-        } else streamer.receive(m.id, m.ops);
+        } else {
+          if (m.isl) seedIslands(m.isl);
+          streamer.receive(m.id, m.ops);
+        }
       }
       streamer.noteMain(performance.now() - t0, `message: ${m.t}`);
     };
@@ -16070,7 +16102,14 @@ export async function buildPasirRisCourse(
         const w = await workerRecord(layer, i, j, first);
         return { worker: hashOps(w), here: hashOps(localRecord(layer, i, j, first)), ops: w.length };
       },
-      tileRecords: async (layer: Layer, i: number, j: number, first = false) => ({ worker: await workerRecord(layer, i, j, first), here: localRecord(layer, i, j, first) }),
+      tileRecords: async (layer: Layer, i: number, j: number, first = false) => {
+        const worker = await workerRecord(layer, i, j, first);
+        // (The islands it sent, and the same worked out here afresh: seedIslands.)
+        const wIsl = workerIsl;
+        for (const [key] of wIsl) islCells.delete(key);
+        const here = localRecord(layer, i, j, first);
+        return { worker, here, isl: { worker: JSON.stringify(wIsl), here: JSON.stringify(islandsOf(i, j)), cells: wIsl.length } };
+      },
       localRecord,
       hashOps,
       get hasWorker() {
@@ -16212,7 +16251,7 @@ export async function buildPasirRisCourse(
     streamStats: () => streamer.stats,
     solidAt: (x, z) => streamer.solidAt(x, z),
     idle: () => streamer.idle(),
-    ...(opts.role === 'worker' ? { tileBuilders: { builders, shared, asFirst } satisfies TileBuilders } : {}),
+    ...(opts.role === 'worker' ? { tileBuilders: { builders, shared, asFirst, islandsOf } satisfies TileBuilders } : {}),
     update(time, _dt, cam, player) {
       wind.value = time;
       setLights(time);
