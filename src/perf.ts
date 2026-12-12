@@ -1,6 +1,12 @@
 // Tap the fps label to open a frame-timing graph. Each bar is one frame:
 // height = frame time (the dashed line is 16.7 ms, i.e. 60 fps), orange =
 // a frame that ran no physics step, red = a frame over 25 ms (a visible hitch).
+/** The game's slowest own job in a frame, when it took 5 ms or more: " (minimap 20)". */
+const gameTop = (p: { jobs?: Record<string, number> }) => {
+  const top = Object.entries(p.jobs ?? {}).sort((a, b) => b[1] - a[1])[0];
+  return top && top[1] >= 5 ? ` (${top[0]} ${top[1].toFixed(0)})` : '';
+};
+
 export class PerfOverlay {
   private times = new Float32Array(180);
   private steps = new Uint8Array(180);
@@ -35,9 +41,9 @@ export class PerfOverlay {
    * parts leave unexplained is the browser's own: drawing on the GPU, new
    * meshes sent to it, or clearing memory.)
    */
-  private parts = { map: 0, physics: 0, draw: 0, other: 0, slice: '', newMeshes: 0, worker: false };
+  private parts: { map: number; physics: number; draw: number; other: number; slice: string; newMeshes: number; worker: boolean; jobs?: Record<string, number> } = { map: 0, physics: 0, draw: 0, other: 0, slice: '', newMeshes: 0, worker: false };
   private why: string[] = [];
-  frameParts(p: { map: number; physics: number; draw: number; other: number; slice: string; newMeshes: number; worker: boolean }) {
+  frameParts(p: { map: number; physics: number; draw: number; other: number; slice: string; newMeshes: number; worker: boolean; jobs?: Record<string, number> }) {
     this.parts = p;
   }
 
@@ -46,7 +52,10 @@ export class PerfOverlay {
       const p = this.parts;
       const ours = p.map + p.physics + p.draw + p.other;
       this.why.unshift(
-        `${dtMs.toFixed(0)} ms: map ${p.map.toFixed(0)}${p.slice ? ` (${p.slice})` : ''} · physics ${p.physics.toFixed(0)} · draw ${p.draw.toFixed(0)} · game ${p.other.toFixed(0)} · browser ${Math.max(0, dtMs - ours).toFixed(0)}${p.newMeshes ? ` · ${p.newMeshes} new meshes` : ''}`,
+        // (With the time of day: a screenshot itself holds the phone up for a
+        // moment, so a long frame at the second a screenshot was taken may be
+        // the screenshot's own.)
+        `${new Date().toTimeString().slice(0, 8)} ${dtMs.toFixed(0)} ms: map ${p.map.toFixed(0)}${p.slice ? ` (${p.slice})` : ''} · physics ${p.physics.toFixed(0)} · draw ${p.draw.toFixed(0)} · game ${p.other.toFixed(0)}${gameTop(p)} · browser ${Math.max(0, dtMs - ours).toFixed(0)}${p.newMeshes ? ` · ${p.newMeshes} new meshes` : ''}`,
       );
       this.why.length = Math.min(this.why.length, 4);
     }

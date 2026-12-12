@@ -707,6 +707,15 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       steps++;
     }
     const tPhysics = performance.now() - p0;
+    // (The game's own jobs, each timed, so a slow frame names the one that
+    // held it up: see PerfOverlay.)
+    const jobs: Record<string, number> = {};
+    let j0 = performance.now();
+    const lap = (name: string) => {
+      const t = performance.now();
+      jobs[name] = (jobs[name] ?? 0) + t - j0;
+      j0 = t;
+    };
     if (steps === 4) acc = 0;
     // (The real gap, not dt, which stops at 100 ms.)
     perf.record(gap, steps, now);
@@ -714,8 +723,10 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     if (fly?.active) fly.update(dt);
     else placeCamera(dt, false);
 
+    lap('camera');
     const p = car.mesh.position;
     placeSun(p);
+    lap('sun');
     // Odometer (a jump, from ↺ or a reload, isn't driving).
     const moved = Math.hypot(p.x - lastPos.x, p.z - lastPos.z);
     if (moved < 10) {
@@ -734,13 +745,18 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       autosave();
     }
     // (Flying, the map is built round the camera, not the car.)
+    lap('fuel');
     const m0 = performance.now();
     course.update?.(now / 1000, dt, camera.position, fly?.active ? camera.position : p);
     tMap += performance.now() - m0;
+    j0 = performance.now();
     const slice = course.streamStats?.().frame;
     weather.update(dt, camera.position);
+    lap('weather');
     camps?.update(now / 1000);
+    lap('camps');
     minimap.draw(p.x, p.z, carHeading());
+    lap('minimap');
 
     hudTimer -= dt;
     if (hudTimer <= 0) {
@@ -817,10 +833,12 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
         noticeOnDrive = null;
       }
       saveTimer -= 0.1;
+      lap('hud');
       if (saveTimer <= 0) {
         saveTimer = 10;
         saveIfMoved();
       }
+      lap('autosave');
       stoppedFor = Math.abs(car.speed) < 1 ? stoppedFor + 0.1 : 0;
       retrySpot = Math.abs(car.speed) < 1.5 && !paused ? (course.retryAt?.(p.x, p.z) ?? null) : null;
       btnRetry.hidden = !retrySpot || !btnCamp.hidden;
@@ -842,6 +860,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
     }
     if (controls.used || now > 12000) hint.classList.add('hidden');
 
+    lap('hud');
     const geos = renderer.info.memory.geometries;
     const r0 = performance.now();
     renderer.render(scene, camera);
@@ -854,6 +873,7 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       slice: slice && slice.ms >= 8 ? `${slice.what} ${slice.ms.toFixed(0)}` : '',
       newMeshes: renderer.info.memory.geometries - geos,
       worker: !!course.streamStats?.().remote,
+      jobs,
     });
     requestAnimationFrame(frame);
   };
