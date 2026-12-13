@@ -69,8 +69,11 @@ window.__checkWorkerTiles = async (all = false) => {
   for (let q = 0; q < keys.length; q += step) {
     const [i, j] = keys[q].split(',').map(Number);
     for (const layer of ['far', 'near', 'horizon']) {
-      const { worker, here } = await d.tileRecords(layer, i, j, true);
+      const { worker, here, isl } = await d.tileRecords(layer, i, j, true);
       n++;
+      // (The islands the worker sends with the tile, taken by the page as
+      // they are, must be the ones the page would work out itself.)
+      if (isl && isl.worker !== isl.here) bad.push({ tile: `${layer}:${i},${j}`, x: (i + 0.5) * 200, z: (j + 0.5) * 200, why: `its islands (${isl.cells} cells) differ from the page's own`, over: 1 });
       if (d.hashOps(worker) === d.hashOps(here)) {
         exact++;
         continue;

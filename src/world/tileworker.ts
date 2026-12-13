@@ -52,7 +52,8 @@ const pump = () => {
         };
         if (a.first) t.asFirst(build);
         else build();
-        post({ t: 'tile', id: a.id, ops: rec.ops });
+        // (With the tile's islands, so the page need not work them out again.)
+        post({ t: 'tile', id: a.id, ops: rec.ops, isl: t.islandsOf(a.i, a.j) });
       } catch (err) {
         post({ t: 'error', why: `${a.layer}:${a.i},${a.j}: ${(err as Error)?.stack ?? err}` });
         tiles = null;
