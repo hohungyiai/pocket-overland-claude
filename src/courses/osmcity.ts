@@ -2056,16 +2056,24 @@ export async function buildPasirRisCourse(
       const [x, z] = along(i, true, s);
       return roadBase(i, s, x, z) + relAlong0(i, s);
     };
+    // (Side by side both ways: a pair listed under either road. Whichever
+    // is shaped second moves with the first.)
+    const mateAll = mates.map((l) => l.map((m) => ({ o: m.o, ia: m.ia, oa: m.oa, L: m.L })));
+    mates.forEach((l, i) => l.forEach((m) => { if (!mateAll[m.o].some((n) => n.o === i)) mateAll[m.o].push({ o: i, ia: m.oa, oa: m.ia, L: m.L }); }));
     // Is the joint held by the ground: a road that is not reshaped meets it?
     const groundJoint = (j: number) => (jE[j] ?? []).some((o) => !inScope(o));
     for (const run of chains) {
       // Sample the run every metre or so: per piece n+1 samples, the joint shared.
       const ys: number[] = [], t: number[] = [], lo: number[] = [], hi: number[] = [], pin: number[] = [], g: number[] = [], g2: number[] = [], c: number[] = [];
       const at: { i: number; k: number; n: number }[] = [];
+      // (Where a piece runs on from the last, their shared joint is one
+      // sample: this piece's own end there, and its own old height, too.)
+      const also: { q: number; i: number; k: number; n: number; t: number }[] = [];
       for (const [q, it] of run.entries()) {
         const L = ELEN[it.i];
         const n = Math.max(1, Math.ceil(L));
         const l = lim(it.i);
+        if (q > 0) also.push({ q: ys.length - 1, i: it.i, k: it.fwd ? 0 : n, n, t: yOld(it.i, it.fwd ? 0 : L) });
         for (let k = q === 0 ? 0 : 1; k <= n; k++) {
           const kk = it.fwd ? k : n - k;
           const s = (kk / n) * L;
@@ -2088,6 +2096,61 @@ export async function buildPasirRisCourse(
       }
       const N = ys.length;
       nSamples += N;
+      // Side by side with a road already shaped (a slip road beside the
+      // expressway it leaves, two decks to an island's point): where the two
+      // share one height (to m.L from their joint) it moves as that one
+      // does, held there; beyond, it is drawn after it, easing away over 30 m.
+      const tOrig = t.slice();
+      const dAt = (o: number, so: number) => {
+        const D = delta[o]!;
+        const n = D.length - 1, qq = Math.max(0, Math.min(n, (so / ELEN[o]) * n)), k = Math.min(n - 1, Math.floor(qq));
+        return D[k] + (D[k + 1] - D[k]) * (qq - k);
+      };
+      for (let q = 0; q < N; q++) {
+        const { i, k, n } = at[q];
+        const s = (k / n) * ELEN[i];
+        let pull = 0, w = 0, held = false;
+        for (const m of mateAll[i]) {
+          if (!delta[m.o]) continue;
+          const dd = m.ia ? s : ELEN[i] - s;
+          const so = m.oa ? dd : ELEN[m.o] - dd;
+          if (so < 0 || so > ELEN[m.o]) continue;
+          const wt = 1 - smoothstep(m.L, m.L + 30, dd);
+          if (wt <= 0) continue;
+          if (dd <= m.L) held = true;
+          pull += wt * dAt(m.o, so);
+          w += wt;
+        }
+        // (And any road already shaped that its edge touches at one level, as
+        // a slip road's taper runs along the road it joins: held to it where
+        // they touch (to 1 m apart, the widths being rough), easing away as they part to 4 m. Old heights matched
+        // there because both came from the same joints; moved apart, a step.)
+        const [x, z] = along(i, true, s);
+        let near = -1, best = Infinity, nso = 0;
+        roads.each(x, z, EHALF[i] + 8, (o, seg, u, dd) => {
+          if (o === i || !delta[o]) return;
+          const gap = dd - EHALF[i] - halfNear(o, seg, u);
+          if (gap > 4 || gap >= best) return;
+          const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
+          if (Math.abs(tOrig[q] - yOld(o, so)) > 0.5) return;
+          best = gap;
+          near = o;
+          nso = so;
+        });
+        if (near >= 0) {
+          const wt = 1 - smoothstep(1, 4, best);
+          if (wt > 0) {
+            if (best <= 1) held = true;
+            pull += wt * dAt(near, nso);
+            w += wt;
+          }
+        }
+        if (!w) continue;
+        const shift = pull / Math.max(1, w);
+        t[q] += shift;
+        ys[q] = t[q];
+        if (held && pin[q] !== pin[q]) pin[q] = t[q];
+      }
       // Joints: held where the ground meets them or a shaped run has set them.
       const jointAt = (q: number) => {
         // (sample index of each joint along the run, and its junction)
@@ -2181,8 +2244,9 @@ export async function buildPasirRisCourse(
       for (let q = 0; q < N; q++) {
         const { i, k, n } = at[q];
         const D = (delta[i] ??= new Float32Array(n + 1));
-        D[k] = ys[q] - t[q];
+        D[k] = ys[q] - tOrig[q];
       }
+      for (const e of also) (delta[e.i] ??= new Float32Array(e.n + 1))[e.k] = ys[e.q] - e.t;
       for (const [k, j] of jointAt(-1)) if (!jHeld.has(j)) jHeld.set(j, ys[k]);
     }
     relDelta = delta;
