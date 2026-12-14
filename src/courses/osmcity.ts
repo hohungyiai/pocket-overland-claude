@@ -2051,170 +2051,176 @@ export async function buildPasirRisCourse(
       }
       chains.push(run);
     });
-    chains.sort((p, q) => rank(p[0].i) - rank(q[0].i));
-    const delta: (Float32Array | undefined)[] = edges.map(() => undefined);
-    // Heights settled at joints by runs already shaped.
-    const jHeld = new Map<number, number>();
-    const unmet: { i: number; x: number; z: number; what: string; v: number }[] = [];
-    let nSamples = 0;
     const yOld = (i: number, s: number) => {
       const [x, z] = along(i, true, s);
       return roadBase(i, s, x, z) + relAlong0(i, s);
     };
-    // (Side by side both ways: a pair listed under either road. Whichever
-    // is shaped second moves with the first.)
+    // (Side by side both ways: a pair listed under either road.)
     const mateAll = mates.map((l) => l.map((m) => ({ o: m.o, ia: m.ia, oa: m.oa, L: m.L })));
     mates.forEach((l, i) => l.forEach((m) => { if (!mateAll[m.o].some((n) => n.o === i)) mateAll[m.o].push({ o: i, ia: m.oa, oa: m.ia, L: m.L }); }));
     // Is the joint held by the ground: a road that is not reshaped meets it?
     const groundJoint = (j: number) => (jE[j] ?? []).some((o) => !inScope(o));
+    // Every run sampled every metre or so (per piece n+1 samples, a joint
+    // within a run shared), all into one set: shaped together, not one
+    // after another. (One after another, a road had to follow one shaped
+    // before it wherever the two touched, and could not: a slip road beside
+    // the TPE ramp it touches gained a 1.8 m hump, -134,-63; another, met at
+    // a joint raised 0.87 m, fell at 11%, 1199.3,1879.3; a slip road between
+    // two roads shaped apart stood 17 cm off one, -114.6,-28.3.)
+    const Y: number[] = [], T: number[] = [], LO: number[] = [], HI: number[] = [], PIN: number[] = [], G: number[] = [], G2: number[] = [], C: number[] = [], MOB: number[] = [];
+    const AT: { i: number; k: number; n: number }[] = [];
+    const also: { q: number; i: number; k: number; n: number; t: number }[] = [];
+    const runAt: { a: number; b: number }[] = [];
+    const sampleOf: (Int32Array | undefined)[] = edges.map(() => undefined);
+    // (How readily each class gives way where two must meet: other roads 8
+    // times as readily as an expressway, slip roads 64 times. At 2 and 4,
+    // slip roads beside the TPE held it back: 19.6% at -136.9,-48.7.)
+    const MOBR = [1, 8, 64];
     for (const run of chains) {
-      // Sample the run every metre or so: per piece n+1 samples, the joint shared.
-      const ys: number[] = [], t: number[] = [], lo: number[] = [], hi: number[] = [], pin: number[] = [], g: number[] = [], g2: number[] = [], c: number[] = [];
-      const at: { i: number; k: number; n: number }[] = [];
-      // (Where a piece runs on from the last, their shared joint is one
-      // sample: this piece's own end there, and its own old height, too.)
-      const also: { q: number; i: number; k: number; n: number; t: number }[] = [];
+      const a = Y.length;
       for (const [q, it] of run.entries()) {
         const L = ELEN[it.i];
         const n = Math.max(1, Math.ceil(L));
         const l = lim(it.i);
-        if (q > 0) also.push({ q: ys.length - 1, i: it.i, k: it.fwd ? 0 : n, n, t: yOld(it.i, it.fwd ? 0 : L) });
+        const S = (sampleOf[it.i] = new Int32Array(n + 1));
+        if (q > 0) {
+          also.push({ q: Y.length - 1, i: it.i, k: it.fwd ? 0 : n, n, t: yOld(it.i, it.fwd ? 0 : L) });
+          S[it.fwd ? 0 : n] = Y.length - 1;
+        }
         for (let k = q === 0 ? 0 : 1; k <= n; k++) {
           const kk = it.fwd ? k : n - k;
           const s = (kk / n) * L;
           const y = yOld(it.i, s);
-          t.push(y);
-          ys.push(y);
-          lo.push(-Infinity);
-          hi.push(Infinity);
-          pin.push(NaN);
-          g.push(l.g);
-          g2.push(l.g2);
-          c.push(l.c / 10);
-          at.push({ i: it.i, k: kk, n });
+          S[kk] = Y.length;
+          T.push(y);
+          Y.push(y);
+          LO.push(-Infinity);
+          HI.push(Infinity);
+          PIN.push(NaN);
+          G.push(l.g);
+          G2.push(l.g2);
+          C.push(l.c / 10);
+          MOB.push(MOBR[rank(it.i)]);
+          AT.push({ i: it.i, k: kk, n });
           // (Never below the ground beside a road on a bank: no cuttings yet.)
           if (!elevated[it.i] && !isDeck[it.i]) {
             const [x, z] = along(it.i, true, s);
-            lo[lo.length - 1] = Math.min(y, roadBase(it.i, s, x, z));
+            LO[LO.length - 1] = Math.min(y, roadBase(it.i, s, x, z));
           }
         }
       }
-      const N = ys.length;
-      nSamples += N;
-      // Side by side with a road already shaped (a slip road beside the
-      // expressway it leaves, two decks to an island's point): where the two
-      // share one height (to m.L from their joint) it moves as that one
-      // does, held there; beyond, it is drawn after it, easing away over 30 m.
-      const tOrig = t.slice();
-      const dAt = (o: number, so: number) => {
-        const D = delta[o];
-        // (A road the step leaves as it was: its old height.)
-        if (!D) return 0;
-        const n = D.length - 1, qq = Math.max(0, Math.min(n, (so / ELEN[o]) * n)), k = Math.min(n - 1, Math.floor(qq));
-        return D[k] + (D[k + 1] - D[k]) * (qq - k);
-      };
-      // (Where it touches another road, the height it must meet there, and how firmly.)
-      const tgt = new Float64Array(N), tw = new Float64Array(N);
-      for (let q = 0; q < N; q++) {
-        const { i, k, n } = at[q];
-        const s = (k / n) * ELEN[i];
-        let pull = 0, w = 0, held = false;
-        for (const m of mateAll[i]) {
-          if (!delta[m.o]) continue;
-          const dd = m.ia ? s : ELEN[i] - s;
-          const so = m.oa ? dd : ELEN[m.o] - dd;
-          if (so < 0 || so > ELEN[m.o]) continue;
-          const wt = 1 - smoothstep(m.L, m.L + 30, dd);
-          if (wt <= 0) continue;
-          if (dd <= m.L) held = true;
-          pull += wt * dAt(m.o, so);
-          w += wt;
-        }
-        // (And any road already shaped that its edge touches at one level, as
-        // a slip road's taper runs along the road it joins: held to it where
-        // they touch (to 1 m apart, the widths being rough), easing away as they part to 4 m. Old heights matched
-        // there because both came from the same joints; moved apart, a step.)
-        const [x, z] = along(i, true, s);
-        let near = -1, best = Infinity, nso = 0;
-        roads.each(x, z, EHALF[i] + 8, (o, seg, u, dd) => {
-          // (Shaped already, or never reshaped: a slip road tapering into
-          // a road left on the ground meets it at its height too. Free of
-          // it, the taper's edge stood 22 cm off the road it joins,
-          // 1653.6,1075.)
-          if (o === i || (!delta[o] && inScope(o))) return;
-          const gap = dd - EHALF[i] - halfNear(o, seg, u);
-          if (gap > 4 || gap >= best) return;
-          const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
-          if (Math.abs(tOrig[q] - yOld(o, so)) > 0.5) return;
-          best = gap;
-          near = o;
-          nso = so;
-        });
-        if (near >= 0) {
-          const wt = 1 - smoothstep(1, 4, best);
-          if (wt > 0) {
-            if (best <= 1) held = true;
-            pull += wt * dAt(near, nso);
-            w += wt;
-            tgt[q] = tOrig[q] + dAt(near, nso);
-            tw[q] = wt;
-          }
-        }
-        if (!w) continue;
-        const shift = pull / Math.max(1, w);
-        t[q] += shift;
-        ys[q] = t[q];
-        if (held && pin[q] !== pin[q]) pin[q] = t[q];
+      runAt.push({ a, b: Y.length });
+    }
+    const N = Y.length;
+    const idxAt = (o: number, so: number) => {
+      const S = sampleOf[o]!;
+      const n = S.length - 1;
+      return S[Math.max(0, Math.min(n, Math.round((so / ELEN[o]) * n)))];
+    };
+    const sOf = (q: number) => (AT[q].k / AT[q].n) * ELEN[AT[q].i];
+    // Ties between two roads' samples: their difference kept as it was, to
+    // within w (0: held). Holds to a road left as it was, likewise. Room
+    // kept over a crossing. (As bands, not weights: a weight given again
+    // every round of the projections holds as firmly as 1 in the end.)
+    const TA: number[] = [], TB: number[] = [], TW: number[] = [];
+    const FQ: number[] = [], FW: number[] = [];
+    const SA: number[] = [], SB: number[] = [], SN: number[] = [];
+    // (Each pair once: from the road that gives way more, or the later.)
+    const mine = (i: number, o: number) => rank(i) > rank(o) || (rank(i) === rank(o) && i > o);
+    // Joints: held where the ground meets them; else every piece there meets.
+    const atJoint = new Map<number, Set<number>>();
+    edges.forEach((e, i) => {
+      const S = sampleOf[i];
+      if (!S) return;
+      for (const [j, q] of [[e.a, S[0]], [e.b, S[S.length - 1]]]) {
+        let set = atJoint.get(j);
+        if (!set) atJoint.set(j, (set = new Set()));
+        set.add(q);
       }
-      // Joints: held where the ground meets them or a shaped run has set them.
-      const jointAt = (q: number) => {
-        // (sample index of each joint along the run, and its junction)
-        const out: [number, number][] = [];
-        let base = 0;
-        for (const [r, it] of run.entries()) {
-          const n = Math.max(1, Math.ceil(ELEN[it.i]));
-          const ja = it.fwd ? edges[it.i].a : edges[it.i].b, jb = it.fwd ? edges[it.i].b : edges[it.i].a;
-          if (r === 0) out.push([0, ja]);
-          base += r === 0 ? n : n;
-          out.push([base, jb]);
-        }
-        return q < 0 ? out : out;
-      };
-      for (const [k, j] of jointAt(-1)) {
-        if (jHeld.has(j)) pin[k] = jHeld.get(j)!;
-        else if (groundJoint(j)) pin[k] = t[k];
+    });
+    for (const [j, set] of atJoint) {
+      const qs = [...set];
+      if (groundJoint(j)) for (const q of qs) PIN[q] = T[q];
+      else for (let m = 1; m < qs.length; m++) (TA.push(qs[m]), TB.push(qs[0]), TW.push(0));
+    }
+    // Beyond a held end, the road carries on at its old slope: so the run
+    // meets it with no bend, eased in like any other change of slope.
+    // (Held at the ends' old height and slope over 3 m.)
+    for (const { a, b } of runAt)
+      for (const end of [a, b - 1]) {
+        if (PIN[end] !== PIN[end]) continue;
+        const dir = end === a ? 1 : -1;
+        for (let m = 1; m <= 3 && end + dir * m >= a && end + dir * m < b; m++) if (PIN[end + dir * m] !== PIN[end + dir * m]) PIN[end + dir * m] = T[end + dir * m];
       }
-      // Beyond a held end, the road carries on at its old slope: so the run
-      // meets it with no bend, eased in like any other change of slope.
-      // (Held at the ends' old height and slope over 3 m.)
-      for (const end of [0, N - 1]) {
-        if (pin[end] !== pin[end]) continue;
-        const dir = end === 0 ? 1 : -1;
-        for (let m = 1; m <= 3 && end + dir * m >= 0 && end + dir * m < N; m++) if (pin[end + dir * m] !== pin[end + dir * m]) pin[end + dir * m] = t[end + dir * m] - t[end] + pin[end];
+    for (let q = 0; q < N; q++) {
+      const { i } = AT[q];
+      const s = sOf(q);
+      // Side by side (a slip road beside the expressway it leaves, two
+      // decks to an island's point): one height to m.L from their joint,
+      // easing apart over 30 m beyond.
+      for (const m of mateAll[i]) {
+        const dd = m.ia ? s : ELEN[i] - s;
+        const so = m.oa ? dd : ELEN[m.o] - dd;
+        if (so < 0 || so > ELEN[m.o]) continue;
+        // (Parting as a taper does, 1 in 20.)
+        if (dd > m.L + 30) continue;
+        const wt = Math.max(0, dd - m.L) * 0.05;
+        if (!sampleOf[m.o]) (FQ.push(q), FW.push(wt));
+        else if (mine(i, m.o)) (TA.push(q), TB.push(idxAt(m.o, so)), TW.push(wt));
+      }
+      // Touching another road (a slip road's taper along the road it
+      // joins): held where they touch, to 1 m apart (the widths being
+      // rough), easing away as they part to 4 m; where they were level.
+      const [x, z] = along(i, true, s);
+      let near = -1, best = Infinity, nso = 0;
+      roads.each(x, z, EHALF[i] + 8, (o, seg, u, dd) => {
+        if (o === i) return;
+        const gap = dd - EHALF[i] - halfNear(o, seg, u);
+        if (gap > 4 || gap >= best) return;
+        const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
+        if (Math.abs(T[q] - yOld(o, so)) > 0.5) return;
+        best = gap;
+        near = o;
+        nso = so;
+      });
+      if (near >= 0) {
+        // (Apart by more than a metre, a bank between them, 1 in 3.)
+        const wt = Math.max(0, best - 1) / 3;
+        if (!sampleOf[near]) (FQ.push(q), FW.push(wt));
+        else if (mine(i, near)) (TA.push(q), TB.push(idxAt(near, nso)), TW.push(wt));
       }
       // Headroom: over or under a road it crosses, it keeps at least the
-      // room it had, less half of what it had to spare over 6 m.
-      for (let q = 0; q < N; q++) {
-        const { i } = at[q];
-        if (!(elevated[i] || isDeck[i])) continue;
-        const L = ELEN[i], s = (at[q].k / at[q].n) * L;
-        const [x, z] = along(i, true, s);
+      // room it had, less half of what it had to spare over 6 m, where the
+      // other stays as it was; 6 m where both are reshaped.
+      if (elevated[i] || isDeck[i])
         roads.each(x, z, EHALF[i] + 12, (o, seg, u, dd) => {
           if (o === i || shares(i, o) || dd > EHALF[i] + EHALF[o]) return;
           const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
-          const yo = (delta[o] ? relAlong(o, so) - relAlong0(o, so) : 0) + yOld(o, so);
-          const gap = t[q] - yo;
+          const yo = yOld(o, so);
+          const gap = T[q] - yo;
           if (Math.abs(gap) < 2) return;
+          if (sampleOf[o]) {
+            const qo = idxAt(o, so);
+            if (gap > 0) (SA.push(q), SB.push(qo), SN.push(Math.min(HEAD, gap)));
+            else (SA.push(qo), SB.push(q), SN.push(Math.min(HEAD, -gap)));
+            return;
+          }
           const spare = Math.max(0, Math.abs(gap) - HEAD) / 2;
-          if (gap > 0) lo[q] = Math.max(lo[q], yo + HEAD + (delta[o] ? 0 : spare));
-          else hi[q] = Math.min(hi[q], yo - HEAD - (delta[o] ? 0 : spare));
+          if (gap > 0) LO[q] = Math.max(LO[q], yo + HEAD + spare);
+          else HI[q] = Math.min(HI[q], yo - HEAD - spare);
         });
-      }
-      // Projections in turn: bends in the slope eased, slopes capped, bounds
-      // and holds kept. The holds and bounds last, so they always stand.
-      const solve = (cap: number[]) => {
-        for (let it = 0; it < 600; it++) {
-          for (let q = 1; q < N - 1; q++) {
+    }
+    const ys = Float64Array.from(Y), t = Float64Array.from(T), lo = Float64Array.from(LO), hi = Float64Array.from(HI), pin = Float64Array.from(PIN), c = Float64Array.from(C), mob = Float64Array.from(MOB);
+    const cap = Float64Array.from(G);
+    const ta = Int32Array.from(TA), tb = Int32Array.from(TB), tw = Float64Array.from(TW);
+    const fq = Int32Array.from(FQ), fw = Float64Array.from(FW);
+    const sa = Int32Array.from(SA), sb = Int32Array.from(SB), sn = Float64Array.from(SN);
+    // Projections in turn: bends in the slope eased, slopes capped, ties,
+    // holds and room kept, then pins and bounds last, so they always stand.
+    const solve = (iters: number) => {
+      for (let it = 0; it < iters; it++) {
+        for (const { a, b } of runAt) {
+          for (let q = a + 1; q < b - 1; q++) {
             const d2 = ys[q - 1] - 2 * ys[q] + ys[q + 1];
             const e = d2 > c[q] ? d2 - c[q] : d2 < -c[q] ? d2 + c[q] : 0;
             if (!e) continue;
@@ -2222,54 +2228,75 @@ export async function buildPasirRisCourse(
             ys[q] += e / 3;
             ys[q + 1] -= e / 6;
           }
-          for (let q = 0; q < N - 1; q++) {
+          for (let q = a; q < b - 1; q++) {
             const d = ys[q + 1] - ys[q], m = Math.min(cap[q], cap[q + 1]);
             const e = d > m ? d - m : d < -m ? d + m : 0;
             if (!e) continue;
             ys[q] += e / 2;
             ys[q + 1] -= e / 2;
           }
-          for (let q = 0; q < N; q++) {
-            if (pin[q] === pin[q]) ys[q] = pin[q];
-            else ys[q] = Math.min(hi[q], Math.max(lo[q], ys[q]));
-          }
         }
-      };
-      solve(g);
-      // Where the slip road limit can't be kept, the cramped limit (8%).
-      const over = (cap: number[]) => {
-        let worst = 0, wq = -1;
-        for (let q = 0; q < N - 1; q++) {
-          const a = Math.abs(ys[q + 1] - ys[q]) - Math.min(cap[q], cap[q + 1]);
-          if (a > worst) (worst = a), (wq = q);
+        for (let p = 0; p < ta.length; p++) {
+          const A = ta[p], B = tb[p];
+          const d = ys[A] - t[A] - (ys[B] - t[B]);
+          const r = d > tw[p] ? d - tw[p] : d < -tw[p] ? d + tw[p] : 0;
+          if (!r) continue;
+          const ma = mob[A], mb = mob[B];
+          ys[A] -= (r * ma) / (ma + mb);
+          ys[B] += (r * mb) / (ma + mb);
         }
-        return [worst, wq] as const;
-      };
-      if (over(g)[0] > 0.002 && g2.some((v, q) => v !== g[q])) {
-        for (let q = 0; q < N; q++) ys[q] = t[q];
-        solve(g2);
+        for (let p = 0; p < fq.length; p++) {
+          const q = fq[p], d = ys[q] - t[q];
+          if (d > fw[p]) ys[q] = t[q] + fw[p];
+          else if (d < -fw[p]) ys[q] = t[q] - fw[p];
+        }
+        for (let p = 0; p < sa.length; p++) {
+          const A = sa[p], B = sb[p];
+          const r = sn[p] - (ys[A] - ys[B]);
+          if (r <= 0) continue;
+          const ma = mob[A], mb = mob[B];
+          ys[A] += (r * ma) / (ma + mb);
+          ys[B] -= (r * mb) / (ma + mb);
+        }
+        for (let q = 0; q < N; q++) {
+          if (pin[q] === pin[q]) ys[q] = pin[q];
+          else ys[q] = Math.min(hi[q], Math.max(lo[q], ys[q]));
+        }
       }
-      const [ow, oq] = over(g2);
-      if (ow > 0.002) {
-        const { i, k, n } = at[oq];
-        const [x, z] = along(i, true, (k / n) * ELEN[i]);
-        unmet.push({ i, x: +x.toFixed(1), z: +z.toFixed(1), what: 'slope', v: +(ow + g2[oq]).toFixed(3) });
+    };
+    const overRun = (a: number, b: number) => {
+      let worst = 0, wq = -1;
+      for (let q = a; q < b - 1; q++) {
+        const e = Math.abs(ys[q + 1] - ys[q]) - Math.min(cap[q], cap[q + 1]);
+        if (e > worst) (worst = e), (wq = q);
       }
-      // (Met again after the smoothing, as firmly as it touches: eased
-      // between pins, a slip road's edge drifted up to 15 cm off the road
-      // it runs into, -114.6,-28.3 and -110.3,-12.4.)
-      for (let q = 0; q < N; q++) if (tw[q] > 0) ys[q] += tw[q] * (tgt[q] - ys[q]);
-      // The corrections, piece by piece.
-      for (let q = 0; q < N; q++) {
-        const { i, k, n } = at[q];
-        const D = (delta[i] ??= new Float32Array(n + 1));
-        D[k] = ys[q] - tOrig[q];
-      }
-      for (const e of also) (delta[e.i] ??= new Float32Array(e.n + 1))[e.k] = ys[e.q] - e.t;
-      for (const [k, j] of jointAt(-1)) if (!jHeld.has(j)) jHeld.set(j, ys[k]);
+      return [worst, wq] as const;
+    };
+    solve(600);
+    // Where the slip road limit can't be kept, the cramped limit (8%).
+    let more = false;
+    for (const { a, b } of runAt)
+      if (overRun(a, b)[0] > 0.002)
+        for (let q = a; q < b; q++)
+          if (G2[q] !== cap[q]) (cap[q] = G2[q]), (more = true);
+    if (more) solve(400);
+    const unmet: { i: number; x: number; z: number; what: string; v: number }[] = [];
+    for (const { a, b } of runAt) {
+      const [ow, oq] = overRun(a, b);
+      if (ow <= 0.002) continue;
+      const { i, k, n } = AT[oq];
+      const [x, z] = along(i, true, (k / n) * ELEN[i]);
+      unmet.push({ i, x: +x.toFixed(1), z: +z.toFixed(1), what: 'slope', v: +(ow + cap[oq]).toFixed(3) });
     }
+    // The corrections, piece by piece.
+    const delta: (Float32Array | undefined)[] = edges.map(() => undefined);
+    for (let q = 0; q < N; q++) {
+      const { i, k, n } = AT[q];
+      (delta[i] ??= new Float32Array(n + 1))[k] = ys[q] - t[q];
+    }
+    for (const e of also) (delta[e.i] ??= new Float32Array(e.n + 1))[e.k] = ys[e.q] - e.t;
     relDelta = delta;
-    return { chains: chains.length, runs: chains.map((r) => r.map((it) => [it.i, it.fwd ? 1 : 0])), samples: nSamples, unmet, ms: +(performance.now() - t0).toFixed(0) };
+    return { chains: chains.length, runs: chains.map((r) => r.map((it) => [it.i, it.fwd ? 1 : 0])), samples: N, ties: ta.length, holds: fq.length, rooms: sa.length, unmet, ms: +(performance.now() - t0).toFixed(0) };
   })();
   // (The roads on the ground at its own level, apart from the raised ones
   // in rampIdx: a bank beside them is only cut back where there is one.)
