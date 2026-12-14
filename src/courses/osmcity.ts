@@ -1004,7 +1004,10 @@ export async function buildPasirRisCourse(
   // at RAMP_GRADE as before. ?heights=old: all at RAMP_GRADE.)
   const HEIGHTS_NEW = oneLine && new URLSearchParams(pageSearch()).get('heights') !== 'old';
   const RG_OFF = new URLSearchParams(pageSearch()).get('rg') === 'old';
-  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
+  // (rgToday: heights worked out as today's map has them, 5% ramps, so
+  // the solve can keep two roads that touch as they were today.)
+  let rgToday = false;
+  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
   // (How far apart in height two roads may stand and still be paved across
   // where they part: 25 cm on redrawn maps, whose kerbs and walls stand
   // between roads further apart (feedback 9); 0.8 m on today's map, which
@@ -2113,6 +2116,20 @@ export async function buildPasirRisCourse(
       runAt.push({ a, b: Y.length });
     }
     const N = Y.length;
+    // Each sample's height on today's map (5% ramps): worked out again
+    // with today's grades, then put back. (Only where the 4% ramps are
+    // in use; else the same as T.)
+    const TD = new Float64Array(T);
+    // (?tdskip: left out, for experiments; the heights before the solve
+    // come out the same either way, checked by hash on the bench.)
+    if (HEIGHTS_NEW && !RG_OFF && !new URLSearchParams(pageSearch()).has('tdskip')) {
+      const again = () => (lift(), stepCache.fill(NaN));
+      rgToday = true;
+      again();
+      for (let q = 0; q < N; q++) TD[q] = yOld(AT[q].i, (AT[q].k / AT[q].n) * ELEN[AT[q].i]);
+      rgToday = false;
+      again();
+    }
     const idxAt = (o: number, so: number) => {
       const S = sampleOf[o]!;
       const n = S.length - 1;
@@ -2182,7 +2199,7 @@ export async function buildPasirRisCourse(
         const gap = dd - EHALF[i] - halfNear(o, seg, u);
         if (gap > 4 || gap >= best) return;
         const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
-        if (Math.abs(T[q] - yOld(o, so)) > 0.5) return;
+        if (Math.abs(TD[q] - yOld(o, so)) > 0.5) return;
         best = gap;
         near = o;
         nso = so;
@@ -2193,10 +2210,13 @@ export async function buildPasirRisCourse(
         // island between them tilted, a grey face along it and the yellow
         // loop broken at its tip, 1653.6,1075.)
         const wt = Math.max(0, best - 1) * 0.05;
-        // (Where they touch, held to the other road's own height, not to its own old one: an
-        // expressway's approach, climbing at 4%, stood 7-24 cm over the slip
-        // road beside it left on its 5% bank, 1653.6,1075.)
-        if (!sampleOf[near]) (FQ.push(q), FW.push(wt), FT.push(best <= 1 ? yOld(near, nso) : T[q]));
+        // (Kept as they were on today's map, not as the 4% ramps would
+        // have them: the TPE's approach, climbing at 4% from further back,
+        // stood up to 0.9 m over the slip road it ran beside 0.1 m under
+        // for 50 m, a tilted island with a grey face, 1653.6,1075. Held
+        // to the slip road's height instead, it bent the expressways
+        // beside every road they touch: slope changes 689 -> 737.)
+        if (!sampleOf[near]) (FQ.push(q), FW.push(wt), FT.push(TD[q]));
         else if (mine(i, near)) (TA.push(q), TB.push(idxAt(near, nso)), TW.push(wt));
       }
       // Headroom: over or under a road it crosses, it keeps at least the
