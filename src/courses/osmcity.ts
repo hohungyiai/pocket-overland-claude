@@ -6661,6 +6661,23 @@ export async function buildPasirRisCourse(
             strip(deck, pts, cum, a, b, (kk) => halfAt(kk) + WALL_OUT, 0.09 - depth, { yAt });
             a = b;
           }
+          // (Where a deck begins on from its bank, the bank's end closed: a
+          // face across it from the ground up to the road, walls to walls.
+          // Open, the hollow between the bank's walls showed under the deck,
+          // the road's own underside seen from below.)
+          if (HEIGHTS_NEW)
+            for (let v = Math.max(k0, 1); v < k1; v++) {
+              if (low(v - 1) === low(v)) continue;
+              const { nx, nz } = section(pts, v, cut.lo, cut.hi, opt.join);
+              const w = halfAt(v) + WALL_OUT, [px, pz] = pts[v], top = dy[v] + 0.09;
+              const xi = px + nx * w, zi = pz + nz * w, xj = px - nx * w, zj = pz - nz * w;
+              const fi = Math.min(heightAt(xi, zi), heightAt(px, pz)) - 0.3, fj = Math.min(heightAt(xj, zj), heightAt(px, pz)) - 0.3;
+              if (top - Math.max(fi, fj) < 0.3) continue;
+              const q = deck.pos.length / 3;
+              deck.pos.push(xi, top, zi, xj, top, zj, xj, fj, zj, xi, fi, zi);
+              deck.uv.push(xi / 6, top / 6, xj / 6, top / 6, xj / 6, fj / 6, xi / 6, fi / 6);
+              deck.idx.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2);
+            }
         }
         // (The through road's lines run right up to the junction's edge,
         // where they carry on across it.)
@@ -7433,7 +7450,16 @@ export async function buildPasirRisCourse(
       });
       return !under;
     };
-    L = Uint8Array.from(P, (p, k) => +(dy[k] - heightAt(p[0], p[1]) < LOW_DECK || span(p, k)));
+    L = Uint8Array.from(P, (p, k) => +(dy[k] - heightAt(p[0], p[1]) < LOW_DECK));
+    // (Only where it comes down to the ground, on from its end: a bank up to
+    // where the deck begins, an end face closing it under the deck. Where a
+    // deck passes low over a hill's crest, walls there stood as a row of
+    // saw-tooth panels over the slope, -3387.8,2643.7, worse than the gap.)
+    if (HEIGHTS_NEW) {
+      const n = P.length;
+      for (let k = 0; k < n && (L[k] || span(P[k], k)); k++) L[k] = 1;
+      for (let k = n - 1; k >= 0 && (L[k] || span(P[k], k)); k--) L[k] = 1;
+    }
     deckLowOf.set(i, L);
     return L;
   };
