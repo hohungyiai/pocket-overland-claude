@@ -2107,10 +2107,14 @@ export async function buildPasirRisCourse(
       // does, held there; beyond, it is drawn after it, easing away over 30 m.
       const tOrig = t.slice();
       const dAt = (o: number, so: number) => {
-        const D = delta[o]!;
+        const D = delta[o];
+        // (A road the step leaves as it was: its old height.)
+        if (!D) return 0;
         const n = D.length - 1, qq = Math.max(0, Math.min(n, (so / ELEN[o]) * n)), k = Math.min(n - 1, Math.floor(qq));
         return D[k] + (D[k + 1] - D[k]) * (qq - k);
       };
+      // (Where it touches another road, the height it must meet there, and how firmly.)
+      const tgt = new Float64Array(N), tw = new Float64Array(N);
       for (let q = 0; q < N; q++) {
         const { i, k, n } = at[q];
         const s = (k / n) * ELEN[i];
@@ -2133,7 +2137,11 @@ export async function buildPasirRisCourse(
         const [x, z] = along(i, true, s);
         let near = -1, best = Infinity, nso = 0;
         roads.each(x, z, EHALF[i] + 8, (o, seg, u, dd) => {
-          if (o === i || !delta[o]) return;
+          // (Shaped already, or never reshaped: a slip road tapering into
+          // a road left on the ground meets it at its height too. Free of
+          // it, the taper's edge stood 22 cm off the road it joins,
+          // 1653.6,1075.)
+          if (o === i || (!delta[o] && inScope(o))) return;
           const gap = dd - EHALF[i] - halfNear(o, seg, u);
           if (gap > 4 || gap >= best) return;
           const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
@@ -2148,6 +2156,8 @@ export async function buildPasirRisCourse(
             if (best <= 1) held = true;
             pull += wt * dAt(near, nso);
             w += wt;
+            tgt[q] = tOrig[q] + dAt(near, nso);
+            tw[q] = wt;
           }
         }
         if (!w) continue;
@@ -2245,6 +2255,10 @@ export async function buildPasirRisCourse(
         const [x, z] = along(i, true, (k / n) * ELEN[i]);
         unmet.push({ i, x: +x.toFixed(1), z: +z.toFixed(1), what: 'slope', v: +(ow + g2[oq]).toFixed(3) });
       }
+      // (Met again after the smoothing, as firmly as it touches: eased
+      // between pins, a slip road's edge drifted up to 15 cm off the road
+      // it runs into, -114.6,-28.3 and -110.3,-12.4.)
+      for (let q = 0; q < N; q++) if (tw[q] > 0) ys[q] += tw[q] * (tgt[q] - ys[q]);
       // The corrections, piece by piece.
       for (let q = 0; q < N; q++) {
         const { i, k, n } = at[q];
