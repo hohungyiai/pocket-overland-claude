@@ -2168,6 +2168,9 @@ export async function buildPasirRisCourse(
         if (!sampleOf[m.o]) (FQ.push(q), FW.push(wt));
         else if (mine(i, m.o)) (TA.push(q), TB.push(idxAt(m.o, so)), TW.push(wt));
       }
+      // (Touching and crossing roads looked for every other metre: the
+      // ties hold their neighbours through the slopes' own limits.)
+      if (q % 2 && PIN[q] !== PIN[q]) continue;
       // Touching another road (a slip road's taper along the road it
       // joins): held where they touch, to 1 m apart (the widths being
       // rough), easing away as they part to 4 m; where they were level.
@@ -2210,6 +2213,8 @@ export async function buildPasirRisCourse(
           else HI[q] = Math.min(HI[q], yo - HEAD - spare);
         });
     }
+    const tBuild = performance.now() - t0;
+    let iters = 0, runIters = 0;
     const ys = Float64Array.from(Y), t = Float64Array.from(T), lo = Float64Array.from(LO), hi = Float64Array.from(HI), pin = Float64Array.from(PIN), c = Float64Array.from(C), mob = Float64Array.from(MOB);
     const cap = Float64Array.from(G);
     const ta = Int32Array.from(TA), tb = Int32Array.from(TB), tw = Float64Array.from(TW);
@@ -2217,9 +2222,35 @@ export async function buildPasirRisCourse(
     const sa = Int32Array.from(SA), sb = Int32Array.from(SB), sn = Float64Array.from(SN);
     // Projections in turn: bends in the slope eased, slopes capped, ties,
     // holds and room kept, then pins and bounds last, so they always stand.
-    const solve = (iters: number) => {
-      for (let it = 0; it < iters; it++) {
-        for (const { a, b } of runAt) {
+    // (Each run until nothing in it moves by more than 0.1 mm a round,
+    // checked every 10; woken again where a tie moves it. The few that
+    // cannot meet every limit go on to the end.)
+    const prev = new Float64Array(N);
+    const runOf = new Int32Array(N);
+    runAt.forEach(({ a, b }, r) => runOf.fill(r, a, b));
+    const R = runAt.length;
+    const active = new Uint8Array(R);
+    const wake = (q: number) => (active[runOf[q]] = 1);
+    const solve = (most: number) => {
+      active.fill(1);
+      for (let it = 0; it < most; it++) {
+        iters++;
+        if (it % 10 === 0) {
+          let any = 0;
+          for (let r = 0; r < R; r++) {
+            if (!active[r]) continue;
+            const { a, b } = runAt[r];
+            let mv = 0;
+            for (let q = a; q < b; q++) (mv = Math.max(mv, Math.abs(ys[q] - prev[q]))), (prev[q] = ys[q]);
+            if (it > 0 && mv < 1e-4) active[r] = 0;
+            else any = 1;
+          }
+          if (!any) break;
+        }
+        for (let r = 0; r < R; r++) {
+          if (!active[r]) continue;
+          runIters++;
+          const { a, b } = runAt[r];
           for (let q = a + 1; q < b - 1; q++) {
             const d2 = ys[q - 1] - 2 * ys[q] + ys[q + 1];
             const e = d2 > c[q] ? d2 - c[q] : d2 < -c[q] ? d2 + c[q] : 0;
@@ -2240,27 +2271,35 @@ export async function buildPasirRisCourse(
           const A = ta[p], B = tb[p];
           const d = ys[A] - t[A] - (ys[B] - t[B]);
           const r = d > tw[p] ? d - tw[p] : d < -tw[p] ? d + tw[p] : 0;
-          if (!r) continue;
+          if (Math.abs(r) < 1e-6) continue;
           const ma = mob[A], mb = mob[B];
           ys[A] -= (r * ma) / (ma + mb);
           ys[B] += (r * mb) / (ma + mb);
+          wake(A);
+          wake(B);
         }
         for (let p = 0; p < fq.length; p++) {
           const q = fq[p], d = ys[q] - t[q];
-          if (d > fw[p]) ys[q] = t[q] + fw[p];
-          else if (d < -fw[p]) ys[q] = t[q] - fw[p];
+          if (d > fw[p] + 1e-6) (ys[q] = t[q] + fw[p]), wake(q);
+          else if (d < -fw[p] - 1e-6) (ys[q] = t[q] - fw[p]), wake(q);
         }
         for (let p = 0; p < sa.length; p++) {
           const A = sa[p], B = sb[p];
           const r = sn[p] - (ys[A] - ys[B]);
-          if (r <= 0) continue;
+          if (r <= 1e-6) continue;
           const ma = mob[A], mb = mob[B];
           ys[A] += (r * ma) / (ma + mb);
           ys[B] -= (r * mb) / (ma + mb);
+          wake(A);
+          wake(B);
         }
-        for (let q = 0; q < N; q++) {
-          if (pin[q] === pin[q]) ys[q] = pin[q];
-          else ys[q] = Math.min(hi[q], Math.max(lo[q], ys[q]));
+        for (let r = 0; r < R; r++) {
+          if (!active[r]) continue;
+          const { a, b } = runAt[r];
+          for (let q = a; q < b; q++) {
+            if (pin[q] === pin[q]) ys[q] = pin[q];
+            else ys[q] = Math.min(hi[q], Math.max(lo[q], ys[q]));
+          }
         }
       }
     };
@@ -2272,14 +2311,15 @@ export async function buildPasirRisCourse(
       }
       return [worst, wq] as const;
     };
-    solve(600);
+    const ITS = (new URLSearchParams(pageSearch()).get('hsits') ?? '600,400').split(',').map(Number);
+    solve(ITS[0]);
     // Where the slip road limit can't be kept, the cramped limit (8%).
     let more = false;
     for (const { a, b } of runAt)
       if (overRun(a, b)[0] > 0.002)
         for (let q = a; q < b; q++)
           if (G2[q] !== cap[q]) (cap[q] = G2[q]), (more = true);
-    if (more) solve(400);
+    if (more) solve(ITS[1]);
     const unmet: { i: number; x: number; z: number; what: string; v: number }[] = [];
     for (const { a, b } of runAt) {
       const [ow, oq] = overRun(a, b);
@@ -2296,7 +2336,7 @@ export async function buildPasirRisCourse(
     }
     for (const e of also) (delta[e.i] ??= new Float32Array(e.n + 1))[e.k] = ys[e.q] - e.t;
     relDelta = delta;
-    return { chains: chains.length, runs: chains.map((r) => r.map((it) => [it.i, it.fwd ? 1 : 0])), samples: N, ties: ta.length, holds: fq.length, rooms: sa.length, unmet, ms: +(performance.now() - t0).toFixed(0) };
+    return { chains: chains.length, runs: chains.map((r) => r.map((it) => [it.i, it.fwd ? 1 : 0])), samples: N, ties: ta.length, holds: fq.length, rooms: sa.length, unmet, iters, runIters, msBuild: +tBuild.toFixed(0), ms: +(performance.now() - t0).toFixed(0) };
   })();
   // (The roads on the ground at its own level, apart from the raised ones
   // in rampIdx: a bank beside them is only cut back where there is one.)
