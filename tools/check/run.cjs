@@ -290,7 +290,15 @@ const CHECKS = [
   for (const o of off) console.log('      ', o);
   if (course !== MAIN_COURSE) console.log(`NOTE  Running on ${course}, not ${MAIN_COURSE} (the course players drive).`);
   try {
-    await new Promise((r) => setTimeout(r, 2500));
+    // (Until the server answers, up to a minute: npx can take longer to
+    // start it than the 2.5 s waited before, and the first page load then
+    // failed, ERR_CONNECTION_REFUSED, 14 Dec.)
+    for (let t = Date.now(); ; ) {
+      const up = await new Promise((r) => require('node:http').get(`http://localhost:${PORT}/`, (res) => (res.resume(), r(true))).on('error', () => r(false)));
+      if (up) break;
+      if (Date.now() - t > 60000) throw new Error(`the server on port ${PORT} never answered`);
+      await new Promise((r) => setTimeout(r, 250));
+    }
     // (Room for the whole map's lawn: each check reads every tile's meshes, and at the default heap the page ran out at the island checks.)
     // (2D canvases drawn in software, as they are on a phone's own CPU
     // anyway at this size: drawn by the test machine's software GPU, the
