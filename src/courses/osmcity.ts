@@ -2269,7 +2269,7 @@ export async function buildPasirRisCourse(
       for (const [k, j] of jointAt(-1)) if (!jHeld.has(j)) jHeld.set(j, ys[k]);
     }
     relDelta = delta;
-    return { chains: chains.length, samples: nSamples, unmet, ms: +(performance.now() - t0).toFixed(0) };
+    return { chains: chains.length, runs: chains.map((r) => r.map((it) => [it.i, it.fwd ? 1 : 0])), samples: nSamples, unmet, ms: +(performance.now() - t0).toFixed(0) };
   })();
   // (The roads on the ground at its own level, apart from the raised ones
   // in rampIdx: a bank beside them is only cut back where there is one.)
