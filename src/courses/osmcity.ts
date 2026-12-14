@@ -999,6 +999,11 @@ export async function buildPasirRisCourse(
   // where two pieces meet. A one-way road's lanes keep one width along its
   // whole run (the narrowest any piece would give them).
   const oneLine = edges.some((e) => e.ta || e.tb);
+  // (Plan "Smooth interchanges", stage 2: an expressway's ramps climb at
+  // no more than its 4% limit where they have room, slip roads and others
+  // at RAMP_GRADE as before. ?heights=old: all at RAMP_GRADE.)
+  const HEIGHTS_NEW = oneLine && new URLSearchParams(pageSearch()).get('heights') !== 'old';
+  const rg = (i: number) => (HEIGHTS_NEW && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
   // (How far apart in height two roads may stand and still be paved across
   // where they part: 25 cm on redrawn maps, whose kerbs and walls stand
   // between roads further apart (feedback 9); 0.8 m on today's map, which
@@ -1427,8 +1432,8 @@ export async function buildPasirRisCourse(
     });
     needs.forEach((list, i) => {
       for (const n of list) {
-        raise(edges[i].a, n.rel - RAMP_GRADE * runA(i, n.s));
-        raise(edges[i].b, n.rel - RAMP_GRADE * runB(i, n.s));
+        raise(edges[i].a, n.rel - rg(i) * runA(i, n.s));
+        raise(edges[i].b, n.rel - rg(i) * runB(i, n.s));
       }
     });
     while (heap.size) {
@@ -1436,7 +1441,7 @@ export async function buildPasirRisCourse(
       if (r0 < jRel[j]) continue;
       for (const i of jE[j] ?? []) {
         if (elevated[i]) continue;
-        raise(edges[i].a === j ? edges[i].b : edges[i].a, jRel[j] - RAMP_GRADE * runLen(i));
+        raise(edges[i].a === j ? edges[i].b : edges[i].a, jRel[j] - rg(i) * runLen(i));
       }
     }
   };
@@ -1475,7 +1480,7 @@ export async function buildPasirRisCourse(
         const yo = relAlong0(m.o, so) + roadBase(m.o, so, xo, zo);
         takeDepth--;
         const delta = yo - roadBase(i, si, xi, zi) - relOwn(i, si);
-        const fade = Math.min(60, Math.max(12, (1.5 * Math.abs(delta)) / RAMP_GRADE));
+        const fade = Math.min(60, Math.max(12, (1.5 * Math.abs(delta)) / rg(i)));
         const t = (1 - smoothstep(m.L, m.L + fade, d)) * smoothstep(0, 12, ELEN[i] - d);
         if (t <= 0) continue;
         sum += t * delta;
@@ -1558,7 +1563,7 @@ export async function buildPasirRisCourse(
     }
     else {
       const run = runLen(i);
-      const g = Math.max(RAMP_GRADE, run > 0 ? Math.abs(ra - rb) / run : 0);
+      const g = Math.max(rg(i), run > 0 ? Math.abs(ra - rb) / run : 0);
       r = Math.max(0, ra - g * runA(i, s), rb - g * runB(i, s));
     }
     // Each extra height falls away at RAMP_GRADE, or more steeply where it
@@ -1569,7 +1574,7 @@ export async function buildPasirRisCourse(
       const toA = sa < na;
       const end = toA ? ra : rb;
       const run = toA ? na : runLen(i) - na;
-      const g = Math.min(MAX_GRADE, Math.max(RAMP_GRADE, run > 0 ? (n.rel - end) / run : 0));
+      const g = Math.min(MAX_GRADE, Math.max(rg(i), run > 0 ? (n.rel - end) / run : 0));
       // (No higher than the road can climb to from its ends: where a road
       // must clear another too close to a lower end, the car's climb wins
       // over a little headroom.)
@@ -1603,7 +1608,7 @@ export async function buildPasirRisCourse(
     const ra = jRel[e.a] ?? 0, rb = jRel[e.b] ?? 0;
     const thruA = thruJoint(i, e.a) !== undefined, thruB = thruJoint(i, e.b) !== undefined;
     if (!elevated[i] && run > 0 && e.a !== e.b && (ra > 0.02 || rb > 0.02) && (thruA || thruB)) {
-      if (run >= (1.5 * (ra + rb)) / RAMP_GRADE) v = 2;
+      if (run >= (1.5 * (ra + rb)) / rg(i)) v = 2;
       else if (!mates[i].some((m) => !(m.ia ? thruA : thruB)) && (1.5 * Math.abs(rb - ra)) / run <= MAX_GRADE) v = 1;
     }
     stripShapes.set(i, v);
@@ -1614,7 +1619,7 @@ export async function buildPasirRisCourse(
     const sh = stripShape(q);
     const rj = jRel[j] ?? 0;
     if (sh === 1) return ((jRel[edges[q].a === j ? edges[q].b : edges[q].a] ?? 0) - rj) / runLen(q);
-    if (sh === 2) return rj > 0.02 ? -RAMP_GRADE / 1.5 : 0;
+    if (sh === 2) return rj > 0.02 ? -rg(q) / 1.5 : 0;
     if (ELEN[q] <= 2) return 0;
     return (edges[q].a === j ? relRamps(q, 2) - relRamps(q, 0) : relRamps(q, ELEN[q] - 2) - relRamps(q, ELEN[q])) / 2;
   };
@@ -1671,12 +1676,12 @@ export async function buildPasirRisCourse(
     let D = landCache.get(key);
     if (D !== undefined) return D;
     const rj = jRel[j] ?? 0;
-    D = (1.5 * rj) / RAMP_GRADE;
+    D = (1.5 * rj) / rg(i);
     // (Not a road held down to pass under a flyover: the headroom is worked
     // out for a road that comes down as fast as it can.)
     if ((fromA ? trimA(i) : trimB(i)) > 0 && !held(i)) {
-      const room = runLen(i) - (1.5 * (jRel[fromA ? edges[i].b : edges[i].a] ?? 0)) / RAMP_GRADE;
-      D = Math.max(D, Math.min(room, (1.5 * Math.abs(rj + stepAt(i, fromA))) / RAMP_GRADE));
+      const room = runLen(i) - (1.5 * (jRel[fromA ? edges[i].b : edges[i].a] ?? 0)) / rg(i);
+      D = Math.max(D, Math.min(room, (1.5 * Math.abs(rj + stepAt(i, fromA))) / rg(i)));
     }
     landCache.set(key, D);
     return D;
@@ -1686,7 +1691,7 @@ export async function buildPasirRisCourse(
     const rj = jRel[j] ?? 0;
     if (rj <= 0.02) return 0;
     const m = awayAt(i, j);
-    if (m === undefined) return Math.max(0, rj - RAMP_GRADE * d);
+    if (m === undefined) return Math.max(0, rj - rg(i) * d);
     const D = landOver(i, j);
     if (d >= D) return 0;
     const t = d / D, t2 = t * t, t3 = t2 * t;
@@ -1797,7 +1802,7 @@ export async function buildPasirRisCourse(
       const back = Math.abs(stepAt(i, !fromA));
       const share = Math.max(0.5, Math.abs(stepAt(i, fromA)) / (Math.abs(stepAt(i, fromA)) + back || 1));
       const room = (fromA ? trimB(i) : trimA(i)) > 0 && (jRel[fromA ? edges[i].b : edges[i].a] ?? 0) > 0.02 ? run * share : run;
-      L = holdLen[key] = Math.max(F, Math.min(room, (1.5 * Math.abs(stepAt(i, fromA))) / RAMP_GRADE));
+      L = holdLen[key] = Math.max(F, Math.min(room, (1.5 * Math.abs(stepAt(i, fromA))) / rg(i)));
     }
     return 1 - smoothstep(t, t + L, d);
   };
@@ -1898,8 +1903,8 @@ export async function buildPasirRisCourse(
           // (Held right down unless it was well up: small rises under a deck
           // only leave steps against the roads beside it.)
           const cap = want > 1 ? want : 0;
-          jCap[e.a] = Math.min(jCap[e.a], cap + RAMP_GRADE * runA(h.o, h.so));
-          jCap[e.b] = Math.min(jCap[e.b], cap + RAMP_GRADE * runB(h.o, h.so));
+          jCap[e.a] = Math.min(jCap[e.a], cap + rg(h.o) * runA(h.o, h.so));
+          jCap[e.b] = Math.min(jCap[e.b], cap + rg(h.o) * runB(h.o, h.so));
           if (want <= 0.05) needs[h.i].push({ s: ECUM[h.i][h.k], rel: h.bo + HEAD - roadBase(h.i, ECUM[h.i][h.k], EP[h.i][h.k][0], EP[h.i][h.k][1]) });
         } else {
           // Raise the road above.
