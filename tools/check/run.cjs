@@ -44,7 +44,7 @@ function oneCourse() {
   for (const id of RETIRED) if (!new RegExp(`${id}: '${MAIN_COURSE}'`).test(save)) bad.push(`save.ts: saves on retired ${id} do not move to ${MAIN_COURSE}`);
   return bad;
 }
-const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js', 'finish.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'], 'retired.js': ['retired-points.js'] };
+const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js', 'finish.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'], 'retired.js': ['retired-points.js'], 'smooth.js': ['seams.js', 'finish.js', 'outline.js'] };
 const CHECKS = [
   // [name, file, function, limit on the worst sample (m), known spots]
   // A check with known spots passes while it finds no more than that many:
@@ -239,6 +239,17 @@ const CHECKS = [
   // lawn has 56 and 696 by this check. May only go down; follow-ups fix.)
   ['An island\'s lawn has no fold: no crease over 30 degrees between neighbouring pieces, none steeper than 40 degrees', 'outline.js', '__checkLawnFolds', 0, { whole: 535, trial: 71 }],
   ['An island\'s grass stays inside its kerbs: no lawn more than 5 cm out over a road', 'outline.js', '__checkLawnInIsland', 0, { whole: 5 }],
+  // Smoothness (smooth.js, the limits the user agreed 29 Nov; reviewer
+  // passed feb37e4). Held at the counts measured 13 Dec on main 1eaba1d
+  // (plan "Smooth interchanges"): they may only go down.
+  ['Slopes within the limit (expressways 4%, slip roads 5% or 8% cramped, other roads 8%)', 'smooth.js', '__checkSlopes', 0, { whole: 918, trial: 308 }],
+  ['Slope changes no faster than 1% per 10 m on expressways, 2% on slip roads, 3% on other roads', 'smooth.js', '__checkSlopeChanges', 0, { whole: 1007, trial: 336 }],
+  ['Where a road carries on into its next piece, one height (2 cm) and one slope (1%)', 'smooth.js', '__checkJoinSlopes', 0, { whole: 111, trial: 18 }],
+  ['Road drawn all along every road (no step or hole too big to read)', 'smooth.js', '__checkLostSurface', 0, { whole: 3 }],
+  ['Where a slip road merges or splits, its edge and the other road\'s at one height (2 cm) and one slope (1%)', 'smooth.js', '__checkTaperJoins', 0, { whole: 68, trial: 23 }],
+  ['Kerbs and edge lines: no corner sharper than 10 degrees within 1 m (turns rounded)', 'smooth.js', '__checkKerbCorners', 0, { whole: 3221, trial: 253 }],
+  ['Wall tops: no step over 2 cm, growing no faster than 1 in 10, zero at the ends, none under 0.25 m', 'smooth.js', '__checkWallTops', 0, { whole: 2032, trial: 279 }],
+  ['Lawn: no strip narrower than 0.3 m, no piece shorter than 1 m', 'smooth.js', '__checkLawnStrips', 0, { whole: 5156, trial: 352 }],
   // (Last: these move the car.)
   // Fuel (fuel.ts): never stranded, and every station can be filled up at.
   ['Every petrol station is a place: a paved, solid forecourt a road runs onto and its lanes end on, clear of public roads, and the pump works only on it', 'fuel.js', '__checkStations', 0],
