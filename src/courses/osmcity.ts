@@ -7408,12 +7408,32 @@ export async function buildPasirRisCourse(
    * a crack between them, and neither had a kerb round the end of it.)
    */
   const LOW_DECK = 1.5;
+  /** A deck's height over the ground under which, its beam 1.2 m deep, the span under it is lower than 4.8 m (new heights only). */
+  const LOW_SPAN = 6.3;
   const deckLowOf = new Map<number, Uint8Array>();
   const deckLow = (i: number) => {
     let L = deckLowOf.get(i);
     if (L) return L;
     const P = EP[i], dy = deckY(i);
-    L = Uint8Array.from(P, (p, k) => +(dy[k] - heightAt(p[0], p[1]) < LOW_DECK));
+    // (With the new heights, a deck lower than LOW_SPAN over dry ground,
+    // with no road under it, is drawn as a raised road too, walls down to
+    // the ground: as a deck its beams hung 0.1-4.8 m over the grass, a gap
+    // you see through under it, the longer 4% ramps adding 120 of them on
+    // the bench, 1647.9,1022.6 and 1277.6,1888. Over water, or over a road,
+    // it stays a deck.)
+    const span = (p: XZ, k: number) => {
+      if (!HEIGHTS_NEW || dy[k] - heightAt(p[0], p[1]) >= LOW_SPAN) return false;
+      if (isSea(p[0], p[1]) || wetSD(p[0], p[1]) < EHALF[i] + 3) return false;
+      let under = false;
+      roads.each(p[0], p[1], EHALF[i] + 12, (o, seg, u, dd) => {
+        if (under || o === i || dd > EHALF[o] + 1) return;
+        const Y = hasProfile[o] ? deckY(o) : null;
+        const yo = Y ? Y[seg] + (Y[Math.min(Y.length - 1, seg + 1)] - Y[seg]) * u : heightAt(p[0], p[1]);
+        if (yo < dy[k] - 2) under = true;
+      });
+      return !under;
+    };
+    L = Uint8Array.from(P, (p, k) => +(dy[k] - heightAt(p[0], p[1]) < LOW_DECK || span(p, k)));
     deckLowOf.set(i, L);
     return L;
   };
@@ -16447,7 +16467,7 @@ export async function buildPasirRisCourse(
       gapWalls, kerbOuter, jointWalls, jointDeck, onTeeOf, isDeckSplit: (j: number) => deckSplits.has(j), needs, jCap, jCeil, deckEnd, sepA, sepB, ptA, ptB, thruJoint, relAlong, relOwn, stripShape, landOver, trims: (i: number) => [trimA(i), trimB(i)], stepAt, holdBase, ptMateA, ptMateB, roadBase, mates, jE, ELEN, tiltAt, crossDrop, LIMITS, WL, throughOf, mateOf: mate, WIDTH_RATE, runOf, runs,
       fillTop: (k: number, x: number, z: number) => fillTop(JX.shapes.length + k, x, z),
       jTop: (k: number, x: number, z: number) => jTop(k, x, z),
-      stripTop, oneLine, edges, EP, ECUM, EHALF, elevated, isDeck, embank, hasProfile, deckY, jRel, baseAt, heightAt, paths, PHALF, roads, jointsOf, drape, PCUM, pathDeck, heightSolve, relAlong0 };
+      stripTop, oneLine, edges, EP, ECUM, EHALF, elevated, isDeck, embank, hasProfile, deckY, jRel, baseAt, heightAt, paths, PHALF, roads, jointsOf, drape, PCUM, pathDeck, heightSolve, relAlong0, deckLow, lvlOf };
   return {
     // (For the test benches' view switches, benchview.ts: the dry ground's
     // height, and the materials to hide or tint. Changes nothing built.)
