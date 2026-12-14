@@ -1003,7 +1003,8 @@ export async function buildPasirRisCourse(
   // no more than its 4% limit where they have room, slip roads and others
   // at RAMP_GRADE as before. ?heights=old: all at RAMP_GRADE.)
   const HEIGHTS_NEW = oneLine && new URLSearchParams(pageSearch()).get('heights') !== 'old';
-  const rg = (i: number) => (HEIGHTS_NEW && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
+  const RG_OFF = new URLSearchParams(pageSearch()).get('rg') === 'old';
+  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
   // (How far apart in height two roads may stand and still be paved across
   // where they part: 25 cm on redrawn maps, whose kerbs and walls stand
   // between roads further apart (feedback 9); 0.8 m on today's map, which
@@ -2123,7 +2124,7 @@ export async function buildPasirRisCourse(
     // kept over a crossing. (As bands, not weights: a weight given again
     // every round of the projections holds as firmly as 1 in the end.)
     const TA: number[] = [], TB: number[] = [], TW: number[] = [];
-    const FQ: number[] = [], FW: number[] = [];
+    const FQ: number[] = [], FW: number[] = [], FT: number[] = [];
     const SA: number[] = [], SB: number[] = [], SN: number[] = [];
     // (Each pair once: from the road that gives way more, or the later.)
     const mine = (i: number, o: number) => rank(i) > rank(o) || (rank(i) === rank(o) && i > o);
@@ -2165,7 +2166,7 @@ export async function buildPasirRisCourse(
         // (Parting as a taper does, 1 in 20.)
         if (dd > m.L + 30) continue;
         const wt = Math.max(0, dd - m.L) * 0.05;
-        if (!sampleOf[m.o]) (FQ.push(q), FW.push(wt));
+        if (!sampleOf[m.o]) (FQ.push(q), FW.push(wt), FT.push(T[q]));
         else if (mine(i, m.o)) (TA.push(q), TB.push(idxAt(m.o, so)), TW.push(wt));
       }
       // (Touching and crossing roads looked for every other metre: the
@@ -2187,9 +2188,15 @@ export async function buildPasirRisCourse(
         nso = so;
       });
       if (near >= 0) {
-        // (Apart by more than a metre, a bank between them, 1 in 3.)
-        const wt = Math.max(0, best - 1) / 3;
-        if (!sampleOf[near]) (FQ.push(q), FW.push(wt));
+        // (Apart by more than a metre, parting as a taper does, 1 in 20. At 1
+        // in 3, a slip road rose off the road it leaves before the nose: the
+        // island between them tilted, a grey face along it and the yellow
+        // loop broken at its tip, 1653.6,1075.)
+        const wt = Math.max(0, best - 1) * 0.05;
+        // (Where they touch, held to the other road's own height, not to its own old one: an
+        // expressway's approach, climbing at 4%, stood 7-24 cm over the slip
+        // road beside it left on its 5% bank, 1653.6,1075.)
+        if (!sampleOf[near]) (FQ.push(q), FW.push(wt), FT.push(best <= 1 ? yOld(near, nso) : T[q]));
         else if (mine(i, near)) (TA.push(q), TB.push(idxAt(near, nso)), TW.push(wt));
       }
       // Headroom: over or under a road it crosses, it keeps at least the
@@ -2218,7 +2225,7 @@ export async function buildPasirRisCourse(
     const ys = Float64Array.from(Y), t = Float64Array.from(T), lo = Float64Array.from(LO), hi = Float64Array.from(HI), pin = Float64Array.from(PIN), c = Float64Array.from(C), mob = Float64Array.from(MOB);
     const cap = Float64Array.from(G);
     const ta = Int32Array.from(TA), tb = Int32Array.from(TB), tw = Float64Array.from(TW);
-    const fq = Int32Array.from(FQ), fw = Float64Array.from(FW);
+    const fq = Int32Array.from(FQ), fw = Float64Array.from(FW), ft = Float64Array.from(FT);
     const sa = Int32Array.from(SA), sb = Int32Array.from(SB), sn = Float64Array.from(SN);
     // Projections in turn: bends in the slope eased, slopes capped, ties,
     // holds and room kept, then pins and bounds last, so they always stand.
@@ -2279,9 +2286,9 @@ export async function buildPasirRisCourse(
           wake(B);
         }
         for (let p = 0; p < fq.length; p++) {
-          const q = fq[p], d = ys[q] - t[q];
-          if (d > fw[p] + 1e-6) (ys[q] = t[q] + fw[p]), wake(q);
-          else if (d < -fw[p] - 1e-6) (ys[q] = t[q] - fw[p]), wake(q);
+          const q = fq[p], d = ys[q] - ft[p];
+          if (d > fw[p] + 1e-6) (ys[q] = ft[p] + fw[p]), wake(q);
+          else if (d < -fw[p] - 1e-6) (ys[q] = ft[p] - fw[p]), wake(q);
         }
         for (let p = 0; p < sa.length; p++) {
           const A = sa[p], B = sb[p];
