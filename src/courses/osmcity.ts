@@ -1452,7 +1452,7 @@ export async function buildPasirRisCourse(
    * to keep within MAX_GRADE.
    */
   let takeDepth = 0;
-  const relAlong = (i: number, s: number): number => {
+  const relAlong0 = (i: number, s: number): number => {
     const r = relOwn(i, s);
     if (!mates[i].length || held(i)) return r;
     const under = groundUnder;
@@ -1472,7 +1472,7 @@ export async function buildPasirRisCourse(
         const [xi, zi] = along(i, true, si);
         const [xo, zo] = along(m.o, true, so);
         takeDepth++;
-        const yo = relAlong(m.o, so) + roadBase(m.o, so, xo, zo);
+        const yo = relAlong0(m.o, so) + roadBase(m.o, so, xo, zo);
         takeDepth--;
         const delta = yo - roadBase(i, si, xi, zi) - relOwn(i, si);
         const fade = Math.min(60, Math.max(12, (1.5 * Math.abs(delta)) / RAMP_GRADE));
@@ -1529,6 +1529,20 @@ export async function buildPasirRisCourse(
     }
     groundUnder = under;
     return w > 1 ? r + sum / w : r + sum;
+  };
+  // (Plan "Smooth interchanges", stage 2: each raised road's height as the
+  // height step below reshapes it, over relAlong0's: a correction every
+  // metre or so along the road, none until the step has run, none with
+  // ?heights=old.)
+  let relDelta: (Float32Array | undefined)[] | null = null;
+  const relAlong = (i: number, s: number): number => {
+    const r = relAlong0(i, s);
+    const D = relDelta?.[i];
+    if (!D) return r;
+    const n = D.length - 1;
+    const q = Math.max(0, Math.min(n, (s / ELEN[i]) * n));
+    const k = Math.min(n - 1, Math.floor(q));
+    return r + D[k] + (D[k + 1] - D[k]) * (q - k);
   };
   /** Road height above the ground at distance s along edge i, on its own: straight ramps. */
   const relRamps = (i: number, s: number, shaped?: number) => {
@@ -1989,6 +2003,191 @@ export async function buildPasirRisCourse(
   // Decks and raised roads have their own surface height (not the ground's),
   // level across their width.
   const hasProfile = edges.map((_, i) => isDeck[i] || embank[i]);
+  // ---------- Heights worked out per interchange ----------
+  // (Plan "Smooth interchanges", stage 2, the limits the user agreed 29 Nov:
+  // slopes no steeper than 4% on expressways, 5% on slip roads (8% where
+  // cramped), 8% on others; slopes changing no faster than 1, 2 and 3% per
+  // 10 m.) Every raised road (a deck or a road on a bank: hasProfile) is
+  // reshaped along its whole run as one line, through the joints where it
+  // carries on into its next piece, as near to the height worked out above
+  // as those limits allow. Expressways first, then other roads, then slip
+  // roads: a road meeting one already shaped takes its height there.
+  // Held as it was: wherever a road on the ground meets it (so nothing on
+  // the ground moves), and the headroom over and under every crossing.
+  // ?heights=old: none of this, the heights as they were.
+  const heightSolve = (() => {
+    if (!oneLine || new URLSearchParams(pageSearch()).get('heights') === 'old') return null;
+    const t0 = performance.now();
+    const MAINR = /^(motorway|trunk)$/;
+    const LINKR = /_link$/;
+    const lim = (i: number) => (MAINR.test(edges[i].cls) ? { g: 0.04, g2: 0.04, c: 0.01 } : LINKR.test(edges[i].cls) ? { g: 0.05, g2: 0.08, c: 0.02 } : { g: 0.08, g2: 0.08, c: 0.03 });
+    const rank = (i: number) => (MAINR.test(edges[i].cls) ? 0 : LINKR.test(edges[i].cls) ? 2 : 1);
+    const inScope = (i: number) => hasProfile[i] && !JX.internal[i] && ELEN[i] >= 2;
+    // Each road's run: its pieces in order, through joints where one carries on.
+    const done = new Uint8Array(edges.length);
+    const chains: { i: number; fwd: boolean }[][] = [];
+    edges.forEach((_, i0) => {
+      if (done[i0] || !inScope(i0)) return;
+      done[i0] = 1;
+      const run = [{ i: i0, fwd: true }];
+      for (const head of [false, true]) {
+        // (head: grow from the run's start backwards; else from its end on.)
+        for (;;) {
+          const it = head ? run[0] : run[run.length - 1];
+          const j = head === it.fwd ? edges[it.i].a : edges[it.i].b;
+          const o = thruJoint(it.i, j);
+          if (o === undefined || done[o] || !inScope(o) || rank(o) !== rank(it.i)) break;
+          done[o] = 1;
+          // (o runs on from j: forwards if it starts at j, when growing on.)
+          const fwd = (edges[o].a === j) !== head;
+          if (head) run.unshift({ i: o, fwd });
+          else run.push({ i: o, fwd });
+        }
+      }
+      chains.push(run);
+    });
+    chains.sort((p, q) => rank(p[0].i) - rank(q[0].i));
+    const delta: (Float32Array | undefined)[] = edges.map(() => undefined);
+    // Heights settled at joints by runs already shaped.
+    const jHeld = new Map<number, number>();
+    const unmet: { i: number; x: number; z: number; what: string; v: number }[] = [];
+    let nSamples = 0;
+    const yOld = (i: number, s: number) => {
+      const [x, z] = along(i, true, s);
+      return roadBase(i, s, x, z) + relAlong0(i, s);
+    };
+    // Is the joint held by the ground: a road that is not reshaped meets it?
+    const groundJoint = (j: number) => (jE[j] ?? []).some((o) => !inScope(o));
+    for (const run of chains) {
+      // Sample the run every metre or so: per piece n+1 samples, the joint shared.
+      const ys: number[] = [], t: number[] = [], lo: number[] = [], hi: number[] = [], pin: number[] = [], g: number[] = [], g2: number[] = [], c: number[] = [];
+      const at: { i: number; k: number; n: number }[] = [];
+      for (const [q, it] of run.entries()) {
+        const L = ELEN[it.i];
+        const n = Math.max(1, Math.ceil(L));
+        const l = lim(it.i);
+        for (let k = q === 0 ? 0 : 1; k <= n; k++) {
+          const kk = it.fwd ? k : n - k;
+          const s = (kk / n) * L;
+          const y = yOld(it.i, s);
+          t.push(y);
+          ys.push(y);
+          lo.push(-Infinity);
+          hi.push(Infinity);
+          pin.push(NaN);
+          g.push(l.g);
+          g2.push(l.g2);
+          c.push(l.c / 10);
+          at.push({ i: it.i, k: kk, n });
+          // (Never below the ground beside a road on a bank: no cuttings yet.)
+          if (!elevated[it.i] && !isDeck[it.i]) {
+            const [x, z] = along(it.i, true, s);
+            lo[lo.length - 1] = Math.min(y, roadBase(it.i, s, x, z));
+          }
+        }
+      }
+      const N = ys.length;
+      nSamples += N;
+      // Joints: held where the ground meets them or a shaped run has set them.
+      const jointAt = (q: number) => {
+        // (sample index of each joint along the run, and its junction)
+        const out: [number, number][] = [];
+        let base = 0;
+        for (const [r, it] of run.entries()) {
+          const n = Math.max(1, Math.ceil(ELEN[it.i]));
+          const ja = it.fwd ? edges[it.i].a : edges[it.i].b, jb = it.fwd ? edges[it.i].b : edges[it.i].a;
+          if (r === 0) out.push([0, ja]);
+          base += r === 0 ? n : n;
+          out.push([base, jb]);
+        }
+        return q < 0 ? out : out;
+      };
+      for (const [k, j] of jointAt(-1)) {
+        if (jHeld.has(j)) pin[k] = jHeld.get(j)!;
+        else if (groundJoint(j)) pin[k] = t[k];
+      }
+      // Beyond a held end, the road carries on at its old slope: so the run
+      // meets it with no bend, eased in like any other change of slope.
+      // (Held at the ends' old height and slope over 3 m.)
+      for (const end of [0, N - 1]) {
+        if (pin[end] !== pin[end]) continue;
+        const dir = end === 0 ? 1 : -1;
+        for (let m = 1; m <= 3 && end + dir * m >= 0 && end + dir * m < N; m++) if (pin[end + dir * m] !== pin[end + dir * m]) pin[end + dir * m] = t[end + dir * m] - t[end] + pin[end];
+      }
+      // Headroom: over or under a road it crosses, it keeps at least the
+      // room it had, less half of what it had to spare over 6 m.
+      for (let q = 0; q < N; q++) {
+        const { i } = at[q];
+        if (!(elevated[i] || isDeck[i])) continue;
+        const L = ELEN[i], s = (at[q].k / at[q].n) * L;
+        const [x, z] = along(i, true, s);
+        roads.each(x, z, EHALF[i] + 12, (o, seg, u, dd) => {
+          if (o === i || shares(i, o) || dd > EHALF[i] + EHALF[o]) return;
+          const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
+          const yo = (delta[o] ? relAlong(o, so) - relAlong0(o, so) : 0) + yOld(o, so);
+          const gap = t[q] - yo;
+          if (Math.abs(gap) < 2) return;
+          const spare = Math.max(0, Math.abs(gap) - HEAD) / 2;
+          if (gap > 0) lo[q] = Math.max(lo[q], yo + HEAD + (delta[o] ? 0 : spare));
+          else hi[q] = Math.min(hi[q], yo - HEAD - (delta[o] ? 0 : spare));
+        });
+      }
+      // Projections in turn: bends in the slope eased, slopes capped, bounds
+      // and holds kept. The holds and bounds last, so they always stand.
+      const solve = (cap: number[]) => {
+        for (let it = 0; it < 600; it++) {
+          for (let q = 1; q < N - 1; q++) {
+            const d2 = ys[q - 1] - 2 * ys[q] + ys[q + 1];
+            const e = d2 > c[q] ? d2 - c[q] : d2 < -c[q] ? d2 + c[q] : 0;
+            if (!e) continue;
+            ys[q - 1] -= e / 6;
+            ys[q] += e / 3;
+            ys[q + 1] -= e / 6;
+          }
+          for (let q = 0; q < N - 1; q++) {
+            const d = ys[q + 1] - ys[q], m = Math.min(cap[q], cap[q + 1]);
+            const e = d > m ? d - m : d < -m ? d + m : 0;
+            if (!e) continue;
+            ys[q] += e / 2;
+            ys[q + 1] -= e / 2;
+          }
+          for (let q = 0; q < N; q++) {
+            if (pin[q] === pin[q]) ys[q] = pin[q];
+            else ys[q] = Math.min(hi[q], Math.max(lo[q], ys[q]));
+          }
+        }
+      };
+      solve(g);
+      // Where the slip road limit can't be kept, the cramped limit (8%).
+      const over = (cap: number[]) => {
+        let worst = 0, wq = -1;
+        for (let q = 0; q < N - 1; q++) {
+          const a = Math.abs(ys[q + 1] - ys[q]) - Math.min(cap[q], cap[q + 1]);
+          if (a > worst) (worst = a), (wq = q);
+        }
+        return [worst, wq] as const;
+      };
+      if (over(g)[0] > 0.002 && g2.some((v, q) => v !== g[q])) {
+        for (let q = 0; q < N; q++) ys[q] = t[q];
+        solve(g2);
+      }
+      const [ow, oq] = over(g2);
+      if (ow > 0.002) {
+        const { i, k, n } = at[oq];
+        const [x, z] = along(i, true, (k / n) * ELEN[i]);
+        unmet.push({ i, x: +x.toFixed(1), z: +z.toFixed(1), what: 'slope', v: +(ow + g2[oq]).toFixed(3) });
+      }
+      // The corrections, piece by piece.
+      for (let q = 0; q < N; q++) {
+        const { i, k, n } = at[q];
+        const D = (delta[i] ??= new Float32Array(n + 1));
+        D[k] = ys[q] - t[q];
+      }
+      for (const [k, j] of jointAt(-1)) if (!jHeld.has(j)) jHeld.set(j, ys[k]);
+    }
+    relDelta = delta;
+    return { chains: chains.length, samples: nSamples, unmet, ms: +(performance.now() - t0).toFixed(0) };
+  })();
   // (The roads on the ground at its own level, apart from the raised ones
   // in rampIdx: a bank beside them is only cut back where there is one.)
   const flatIdx = new SegIndex(EP, 24, false, (i) => hasProfile[i]);
@@ -16179,7 +16378,7 @@ export async function buildPasirRisCourse(
       gapWalls, kerbOuter, jointWalls, jointDeck, onTeeOf, isDeckSplit: (j: number) => deckSplits.has(j), needs, jCap, jCeil, deckEnd, sepA, sepB, ptA, ptB, thruJoint, relAlong, relOwn, stripShape, landOver, trims: (i: number) => [trimA(i), trimB(i)], stepAt, holdBase, ptMateA, ptMateB, roadBase, mates, jE, ELEN, tiltAt, crossDrop, LIMITS, WL, throughOf, mateOf: mate, WIDTH_RATE, runOf, runs,
       fillTop: (k: number, x: number, z: number) => fillTop(JX.shapes.length + k, x, z),
       jTop: (k: number, x: number, z: number) => jTop(k, x, z),
-      stripTop, oneLine, edges, EP, ECUM, EHALF, elevated, isDeck, embank, hasProfile, deckY, jRel, baseAt, heightAt, paths, PHALF, roads, jointsOf, drape, PCUM, pathDeck };
+      stripTop, oneLine, edges, EP, ECUM, EHALF, elevated, isDeck, embank, hasProfile, deckY, jRel, baseAt, heightAt, paths, PHALF, roads, jointsOf, drape, PCUM, pathDeck, heightSolve, relAlong0 };
   return {
     // (For the test benches' view switches, benchview.ts: the dry ground's
     // height, and the materials to hide or tint. Changes nothing built.)
