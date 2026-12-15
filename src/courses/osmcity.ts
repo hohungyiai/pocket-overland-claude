@@ -2209,7 +2209,11 @@ export async function buildPasirRisCourse(
         // in 3, a slip road rose off the road it leaves before the nose: the
         // island between them tilted, a grey face along it and the yellow
         // loop broken at its tip, 1653.6,1075.)
-        const wt = Math.max(0, best - 1) * 0.05;
+        // (Held to 2.5 m apart, an island 1.5 m across between their kerbs:
+        // from 1 m, the TPE stood 3-5 cm off its today's height beside the
+        // slip road along the nose's paved tip, which tilted it past 1 in
+        // 20 across and turned it to grass, 1650,1068.)
+        const wt = Math.max(0, best - 2.5) * 0.05;
         // (Kept as they were on today's map, not as the 4% ramps would
         // have them: the TPE's approach, climbing at 4% from further back,
         // stood up to 0.9 m over the slip road it ran beside 0.1 m under
