@@ -1007,6 +1007,8 @@ export async function buildPasirRisCourse(
   // (rgToday: heights worked out as today's map has them, 5% ramps, so
   // the solve can keep two roads that touch as they were today.)
   let rgToday = false;
+  /** A deck's height over the ground under which, its beam 1.2 m deep, the span under it is lower than 4.8 m (new heights only). */
+  const LOW_SPAN = 6.3;
   /** Expressway ramps kept at RAMP_GRADE: see lift. */
   const rgKeep = new Uint8Array(edges.length);
   const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && !rgKeep[i] && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
@@ -2123,6 +2125,16 @@ export async function buildPasirRisCourse(
           if (!elevated[it.i] && !isDeck[it.i]) {
             const [x, z] = along(it.i, true, s);
             LO[LO.length - 1] = Math.min(y, roadBase(it.i, s, x, z));
+          }
+          // (A deck clear of the hills by LOW_SPAN stays so: let down 0.2 m
+          // where nothing held it, the Pasir Ris Flyover's ends and the
+          // decks at the Halus Link joint hung their beams 4.79 m over the
+          // grass, their ends turned to banks walled 6 m down, a lip where
+          // bank met deck, -141.4,95.9 and -3078.7,-1921.1.)
+          if (isDeck[it.i]) {
+            const [x, z] = along(it.i, true, s);
+            const g = baseAt(x, z) + LOW_SPAN;
+            if (y >= g) LO[LO.length - 1] = g;
           }
         }
       }
@@ -7607,8 +7619,6 @@ export async function buildPasirRisCourse(
    * a crack between them, and neither had a kerb round the end of it.)
    */
   const LOW_DECK = 1.5;
-  /** A deck's height over the ground under which, its beam 1.2 m deep, the span under it is lower than 4.8 m (new heights only). */
-  const LOW_SPAN = 6.3;
   const deckLowOf = new Map<number, Uint8Array>();
   const deckLow = (i: number) => {
     let L = deckLowOf.get(i);
