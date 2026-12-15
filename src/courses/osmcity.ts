@@ -2154,6 +2154,7 @@ export async function buildPasirRisCourse(
     // kept over a crossing. (As bands, not weights: a weight given again
     // every round of the projections holds as firmly as 1 in the end.)
     const TA: number[] = [], TB: number[] = [], TW: number[] = [];
+    const touchTied = new Set<number>();
     const FQ: number[] = [], FW: number[] = [], FT: number[] = [];
     const SA: number[] = [], SB: number[] = [], SN: number[] = [];
     // (Each pair once: from the road that gives way more, or the later.)
@@ -2233,8 +2234,19 @@ export async function buildPasirRisCourse(
         // for 50 m, a tilted island with a grey face, 1653.6,1075. Held
         // to the slip road's height instead, it bent the expressways
         // beside every road they touch: slope changes 689 -> 737.)
+        // (Where they lie on each other, from either side, each pair once:
+        // the nearest road to one need not have it as its own nearest. Tied
+        // only from the road that gives way more, a slip road leaving two
+        // others side by side at the
+        // Halus Link joint was tied to neither: it fell away 0.27 m under
+        // them where it still lay over them, a lip across the lane,
+        // -3018.1,-1939.)
         if (!sampleOf[near]) (FQ.push(q), FW.push(wt), FT.push(TD[q]));
-        else if (mine(i, near)) (TA.push(q), TB.push(idxAt(near, nso)), TW.push(wt));
+        else {
+          const qo = idxAt(near, nso);
+          const key = Math.min(q, qo) * N + Math.max(q, qo);
+          if ((mine(i, near) || best <= 0.5) && !touchTied.has(key)) (touchTied.add(key), TA.push(q), TB.push(qo), TW.push(wt));
+        }
       }
       // Headroom: over or under a road it crosses, it keeps at least the
       // room it had, less half of what it had to spare over 6 m, where the
