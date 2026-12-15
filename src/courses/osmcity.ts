@@ -2042,6 +2042,8 @@ export async function buildPasirRisCourse(
   // Held as it was: wherever a road on the ground meets it (so nothing on
   // the ground moves), and the headroom over and under every crossing.
   // ?heights=old: none of this, the heights as they were.
+  /** A deck's height over its base at each of its points on today's map (5% ramps, no solve): see deckLow. */
+  const relToday = new Map<number, Float64Array>();
   const heightSolve = (() => {
     if (!HEIGHTS_NEW) return null;
     const t0 = performance.now();
@@ -2155,6 +2157,7 @@ export async function buildPasirRisCourse(
       rgToday = true;
       again();
       for (let q = 0; q < N; q++) TD[q] = yOld(AT[q].i, (AT[q].k / AT[q].n) * ELEN[AT[q].i]);
+      edges.forEach((_, i) => isDeck[i] && relToday.set(i, Float64Array.from(ECUM[i], (s) => relAlong0(i, s))));
       rgToday = false;
       again();
     }
@@ -6909,9 +6912,14 @@ export async function buildPasirRisCourse(
           // face across it from the ground up to the road, walls to walls.
           // Open, the hollow between the bank's walls showed under the deck,
           // the road's own underside seen from below.)
+          // (Only where the bank is new, low by the new heights: where it
+          // comes down on its bank as it does today, it is left as today,
+          // no grey face hung under the deck over the grass, -3462.5,-1885.9.)
           if (HEIGHTS_NEW)
             for (let v = Math.max(k0, 1); v < k1; v++) {
               if (low(v - 1) === low(v)) continue;
+              const LL = deckLow(line);
+              if (LL[v] !== 2 && LL[low(v - 1) ? v - 1 : v + 1] !== 2) continue;
               const { nx, nz } = section(pts, v, cut.lo, cut.hi, opt.join);
               // (Its top 6 cm under the road, inside the deck: at the road's
               // own height its edge could stand proud of the surface.)
@@ -7687,6 +7695,13 @@ export async function buildPasirRisCourse(
     // level changes is traced in both levels, and reaching over a road
     // passing under, that road's kerb and yellow line were drawn straight
     // across the expressway on the bridge, 1021.3,1968.6.)
+    // (Only a stretch the new heights brought lower than it is today,
+    // somewhere along it. One as it was stays a deck as it was: the hill
+    // rising under the end of a ramp, -3462.5,-1885.9, the same height
+    // today and now, ran up to the deck as grass, and walls with an end
+    // face put grey boxes on the hillside instead, -3474.5,-1885.5.)
+    const RT = relToday.get(i);
+    const lowered = (k: number) => !RT || relAlong(i, ECUM[i][k]) < RT[k] - 0.05;
     const span = (p: XZ, k: number, nb: XZ | undefined) => {
       if (!HEIGHTS_NEW || dy[k] - heightAt(p[0], p[1]) >= LOW_SPAN) return false;
       if (isSea(p[0], p[1]) || wetSD(p[0], p[1]) < EHALF[i] + 3) return false;
@@ -7713,8 +7728,17 @@ export async function buildPasirRisCourse(
     // saw-tooth panels over the slope, -3387.8,2643.7, worse than the gap.)
     if (HEIGHTS_NEW) {
       const n = P.length;
-      for (let k = 0; k < n && (L[k] || span(P[k], k, P[k + 1])); k++) L[k] = 1;
-      for (let k = n - 1; k >= 0 && (L[k] || span(P[k], k, P[k - 1])); k--) L[k] = 1;
+      // (2: low by this rule, not down on its bank today: see the end faces.)
+      let a = 0;
+      while (a < n && (L[a] || span(P[a], a, P[a + 1]))) a++;
+      let b = n - 1;
+      while (b >= a && (L[b] || span(P[b], b, P[b - 1]))) b--;
+      let any = false;
+      for (let k = 0; k < a && !any; k++) any = !L[k] && lowered(k);
+      if (any) for (let k = 0; k < a; k++) L[k] = L[k] || 2;
+      any = false;
+      for (let k = n - 1; k > b && !any; k--) any = !L[k] && lowered(k);
+      if (any) for (let k = n - 1; k > b; k--) L[k] = L[k] || 2;
     }
     deckLowOf.set(i, L);
     return L;
