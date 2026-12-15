@@ -6847,7 +6847,28 @@ export async function buildPasirRisCourse(
               });
             };
             const openBeside = openBesideOf(P, off, y, sgn);
-            band(deck, P, cum, lo, hi, off, y, (kk) => Math.max(0, dr[kk - lo], dg[kk - lo]) + 0.3, (kk) => wallTop(dr[kk - lo]), (kk) => raised(kk) && Math.max(dr[kk - lo], dr[kk + 1 - lo]) > WALL_FROM && !coveredBy(line, ...besideMid(line, kk, off(kk) + sgn * 0.3), y(kk), true) && !inJoint(...besideMid(line, kk, off(kk) + sgn * 0.3), y(kk)) && !(oneLine && (endOff(kk) || endOff(kk + 1))) && !inGore(...besideMid(line, kk, off(kk))) && !inGore(...besideMid(line, kk, off(kk) - sgn * 0.3)) && !inNose(...besideMid(line, kk, off(kk))) && !inNose(...besideMid(line, kk, off(kk) - sgn * 0.3)) && !onTeeOf(line, ...besideMid(line, kk, off(kk) + sgn * 0.45)) && !wallOnPaving(kk), ext(sgn), (kk, q) => (Math.max(dr[q - lo], dr[q + 1 - lo]) > WALL_FROM ? Infinity : -dr[kk - lo]), oneLine ? openBeside : undefined, sec);
+            // (Under the new heights, a wall also comes out of the ground at
+            // this stretch's own ends, wherever the piece past it is not
+            // walled for want of a drop, or the road ends there on one
+            // carrying no wall of its own. Each stretch's end stood square,
+            // the next stretch's first piece under WALL_FROM: 0.3 to 0.4 m
+            // stubs on the verge, 1056.8,1959.5 and 503.2,2379.8; and the
+            // ramp's start onto a road on the ground, 292.0,2551.5.)
+            const drx = (kk: number) => {
+              if (kk >= lo && kk <= hi) return dr[kk - lo];
+              const a = P[Math.max(0, kk - 1)], b = P[Math.min(P.length - 1, kk + 1)];
+              const tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+              const g = (o: number) => heightAt(P[kk][0] + ((b[1] - a[1]) / tl) * o, P[kk][1] - ((b[0] - a[0]) / tl) * o);
+              return dy[kk] + 0.09 - Math.min(g(off(kk) + sgn * 0.6), g(off(kk) + sgn * 1.6));
+            };
+            const carriesOn = (end: 0 | 1) => {
+              const j = end ? edges[line].b : edges[line].a;
+              if ((end ? JX.trimB[line] : JX.trimA[line]) || jDegree[j] > 2) return true;
+              const o = jDegree[j] === 2 ? jE[j].find((i) => i !== line) : undefined;
+              return o !== undefined && hasProfile[o];
+            };
+            const wallEnd = (kk: number, q: number) => (q < 0 || q >= P.length - 1 ? (carriesOn(q < 0 ? 0 : 1) ? Infinity : -dr[kk - lo]) : Math.max(drx(q), drx(q + 1)) > WALL_FROM ? Infinity : -dr[kk - lo]);
+            band(deck, P, cum, lo, hi, off, y, (kk) => Math.max(0, dr[kk - lo], dg[kk - lo]) + 0.3, (kk) => wallTop(dr[kk - lo]), (kk) => raised(kk) && Math.max(dr[kk - lo], dr[kk + 1 - lo]) > WALL_FROM && !coveredBy(line, ...besideMid(line, kk, off(kk) + sgn * 0.3), y(kk), true) && !inJoint(...besideMid(line, kk, off(kk) + sgn * 0.3), y(kk)) && !(oneLine && (endOff(kk) || endOff(kk + 1))) && !inGore(...besideMid(line, kk, off(kk))) && !inGore(...besideMid(line, kk, off(kk) - sgn * 0.3)) && !inNose(...besideMid(line, kk, off(kk))) && !inNose(...besideMid(line, kk, off(kk) - sgn * 0.3)) && !onTeeOf(line, ...besideMid(line, kk, off(kk) + sgn * 0.45)) && !wallOnPaving(kk), ext(sgn), wallEnd, oneLine ? openBeside : undefined, sec, HEIGHTS_NEW);
             band(deck, P, cum, lo, hi, off, y, 0, (kk) => parapetTop(dp[kk - lo]), (kk) => raised(kk) && Math.max(dr[kk - lo], dr[kk + 1 - lo]) > PARAPET_FROM && !(oneLine && (endOff(kk) || endOff(kk + 1))) && parapetClear(line, kk, off(kk)) && !wallOnPaving(kk), ext(sgn), undefined, oneLine ? openBeside : undefined, sec);
           }
         }
@@ -7479,7 +7500,26 @@ export async function buildPasirRisCourse(
             }
             // (Elsewhere a wall down to the ground, growing with the drop beside it, and its parapet.)
             const dr = (q: number) => Math.min(w.drop[q], 9);
-            band(deck, w.W, w.cum, 0, last, 0, yk, (q) => Math.max(0, dr(q)) + 0.3, (q) => wallTop(dr(q)), (q) => w.keep[q] && !deckPiece(w, q) && Math.max(dr(q), dr(q + 1)) > WALL_FROM, [0, 0], (q, o) => (w.keep[o] && !deckPiece(w, o) ? -dr(q) : Infinity));
+            const walled = w.W.map((_, q) => q < last && w.keep[q] && !deckPiece(w, q) && Math.max(dr(q), dr(q + 1)) > WALL_FROM);
+            // (Under the new heights, no run of wall both short and barely
+            // over WALL_FROM: each such run is a pyramid, its two ends
+            // tapered from zero, and where the drop wavers about the
+            // threshold they stood in a row along a joint's kerb, pale
+            // triangles in the bank with a slit under the kerb between
+            // them, 1762.97,2115.88 (drops 0.30-0.33 m). The kerb's own side
+            // closes it there instead, as today: see wallGaps.)
+            if (HEIGHTS_NEW)
+              for (let a = 0; a < last; ) {
+                if (!walled[a]) {
+                  a++;
+                  continue;
+                }
+                let b = a, top = 0;
+                while (b < last && walled[b]) top = Math.max(top, dr(b), dr(b + 1)), b++;
+                if (top < WALL_FROM + 0.1 && w.cum[b] - w.cum[a] < 4) for (let q = a; q < b; q++) walled[q] = false;
+                a = b;
+              }
+            band(deck, w.W, w.cum, 0, last, 0, yk, (q) => Math.max(0, dr(q)) + 0.3, (q) => wallTop(dr(q)), (q) => walled[q], [0, 0], (q, o) => (w.keep[o] && !deckPiece(w, o) ? -dr(q) : Infinity));
             band(deck, w.W, w.cum, 0, last, 0, yk, 0, (q) => parapetTop(dr(q)), (q) => w.keep[q] && !deckPiece(w, q) && Math.max(dr(q), dr(q + 1)) > PARAPET_FROM);
           }
         }
@@ -12089,7 +12129,7 @@ export async function buildPasirRisCourse(
    */
   const wallClear = (i: number, x: number, z: number, y: number) => !coveredBy(i, x, z, y, true) && !inJoint(x, z, y) && !inGore(x, z) && !inNose(x, z) && !(oneLine && onPaved(x, z, y));
   const gapWalls = new Map<string, { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number; ph0: number; ph1: number }[]>();
-  function* wallGaps(k: string, deck: Acc, kerb: Acc, kit: TileKit): Generator<void, void, void> {
+  function* wallGaps(k: string, deck: Acc, kerb: Acc, kit: TileKit, foot?: Acc): Generator<void, void, void> {
     const E = kerbOuter.get(k) ?? [];
     let slice = performance.now();
     const pause = () => performance.now() - slice > 4;
@@ -12125,7 +12165,9 @@ export async function buildPasirRisCourse(
       const e1x = pos[b] - pos[a], e1y = pos[b + 1] - pos[a + 1], e1z = pos[b + 2] - pos[a + 2];
       const e2x = pos[c] - pos[a], e2y = pos[c + 1] - pos[a + 1], e2z = pos[c + 2] - pos[a + 2];
       const fx = e1y * e2z - e1z * e2y, fz = e1x * e2y - e1y * e2x, fl = Math.hypot(fx, fz) || 1;
-      sheets.push([pos[i0], pos[i0 + 2], pos[i1], pos[i1 + 2], lo, hi, fx / fl, fz / fl]);
+      // (And its top at either end, i0's and i1's, the highest corner standing there: see topUnder.)
+      const topOf = (iv: number) => Math.max(...P.filter((u) => Math.hypot(pos[u] - pos[iv], pos[u + 2] - pos[iv + 2]) < 1e-3).map((u) => pos[u + 1]));
+      sheets.push([pos[i0], pos[i0 + 2], pos[i1], pos[i1 + 2], lo, hi, fx / fl, fz / fl, topOf(i0), topOf(i1)]);
       for (let gx = Math.floor(Math.min(pos[i0], pos[i1]) / G); gx <= Math.floor(Math.max(pos[i0], pos[i1]) / G); gx++)
         for (let gz = Math.floor(Math.min(pos[i0 + 2], pos[i1 + 2]) / G); gz <= Math.floor(Math.max(pos[i0 + 2], pos[i1 + 2]) / G); gz++)
           (grid.get(gx * 65536 + gz) ?? grid.set(gx * 65536 + gz, []).get(gx * 65536 + gz)!).push(n);
@@ -12160,6 +12202,48 @@ export async function buildPasirRisCourse(
         return h < y - 0.3 && h > y - 2;
       });
     /** Is there a sheet within 15 cm of (x, z) standing to `top`? Its foot, if so. */
+    // (The kerbs' skirts drawn so far, by 2 m square: [x0, z0, x1, z1]. See skirted.)
+    const skirts: number[][] = [];
+    const sgrid = new Map<number, number[]>();
+    if (HEIGHTS_NEW && foot)
+      for (let v = 0; v + 3 < foot.pos.length / 3; v += 4) {
+        const F = foot.pos, a = v * 3, b = a + 3;
+        if (Math.abs(F[a + 1] - F[a + 10] - KERB_SKIRT) > 1e-4) continue;
+        const n = skirts.length;
+        skirts.push([F[a], F[a + 2], F[b], F[b + 2]]);
+        for (let gx = Math.floor(Math.min(F[a], F[b]) / G); gx <= Math.floor(Math.max(F[a], F[b]) / G); gx++)
+          for (let gz = Math.floor(Math.min(F[a + 2], F[b + 2]) / G); gz <= Math.floor(Math.max(F[a + 2], F[b + 2]) / G); gz++)
+            (sgrid.get(gx * 65536 + gz) ?? sgrid.set(gx * 65536 + gz, []).get(gx * 65536 + gz)!).push(n);
+      }
+    /** Is the kerb's edge at (x, z) already skirted, its side faced KERB_SKIRT down (see kerbSkirt)? */
+    const skirted = (x: number, z: number) =>
+      (sgrid.get(Math.floor(x / G) * 65536 + Math.floor(z / G)) ?? []).some((i) => {
+        const [x0, z0, x1, z1] = skirts[i];
+        const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz;
+        if (L2 < 1e-8) return false;
+        const t = ((x - x0) * dx + (z - z0) * dz) / L2;
+        return t >= -0.01 && t <= 1.01 && Math.hypot(x0 + dx * t - x, z0 + dz * t - z) < 0.006;
+      });
+    /**
+     * The top of the highest wall standing within 4.5 cm of (x, z) under
+     * y - 0.03, from its triangles' corners at either end (NaN: none). A
+     * wall's end coming down out of the ground (see band's edgeEnds)
+     * stands under a kerb's top there.
+     */
+    const topUnder = (x: number, z: number, y: number) => {
+      let best = NaN;
+      const gx = Math.floor(x / G), gz = Math.floor(z / G);
+      for (const i of [-1, 0, 1].flatMap((a) => [-1, 0, 1].flatMap((b) => grid.get((gx + a) * 65536 + gz + b) ?? []))) {
+        const [x0, z0, x1, z1, , , , , ta, tb] = sheets[i];
+        if (ta === undefined) continue;
+        const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / L2));
+        if (Math.hypot(x0 + dx * t - x, z0 + dz * t - z) > 0.045) continue;
+        const h = ta + (tb - ta) * t;
+        if (h < y - 0.03 && !(h <= best)) best = h;
+      }
+      return best;
+    };
     const sheetAt = (x: number, z: number, top: number) => {
       let foot = NaN;
       const gx = Math.floor(x / G), gz = Math.floor(z / G);
@@ -12659,6 +12743,22 @@ export async function buildPasirRisCourse(
           // and drawn in front of it the two shared their top few cm 8 mm
           // apart, a strip flickering at the same pin.)
           let inset = 0;
+          // (Under the new heights, over a wall standing under the kerb's
+          // top, where a wall comes out of the ground: from that wall's top
+          // up, set back behind it as below. Down to the ground, the side
+          // lay 8 mm behind the wall's tapered end, the two flickering, at
+          // 19 places, -168.9,123.6 and 1271.4,1897.3 among them.)
+          const wa = HEIGHTS_NEW ? topUnder(ax, az, ya) : NaN, wb = HEIGHTS_NEW ? topUnder(bx, bz, yb) : NaN;
+          if (wa === wa && wb === wb && wa - fa > 0.05 && wb - fb > 0.05) (fa = wa - 0.05), (fb = wb - 0.05), (inset = -0.017);
+          // (Under a kerb already skirted, from the skirt's foot down: drawn
+          // from the kerb's top, its top 0.2 m lay 2 mm from the skirt's and
+          // the two flickered, along 50 m of an island's kerb at -112.9,-38.2
+          // and -2976,-1974.8, 6 square metres each.)
+          let top = 0;
+          if (HEIGHTS_NEW && skirted((ax + bx) / 2 - nx * 0.002, (az + bz) / 2 - nz * 0.002)) {
+            if (ya - KERB_SKIRT - fa < 0.02 && yb - KERB_SKIRT - fb < 0.02) continue;
+            top = KERB_SKIRT - 0.005;
+          }
           if (owned((ax + bx) / 2, (az + bz) / 2, (ya + yb) / 2, nx, nz, true)) {
             const t = ownTop;
             if (!(t === t) || Math.max(ya, yb) - t < 0.02) continue;
@@ -12681,7 +12781,7 @@ export async function buildPasirRisCourse(
           // where no lawn was laid.)
           const v = kerb.pos.length / 3, sd = Math.hypot(ax - x0, az - z0);
           const ix0 = ax + nx * inset, iz0 = az + nz * inset, ix1 = bx + nx * inset, iz1 = bz + nz * inset;
-          kerb.pos.push(ix0, Math.min(fa, ya), iz0, ix0, ya, iz0, ix1, Math.min(fb, yb), iz1, ix1, yb, iz1);
+          kerb.pos.push(ix0, Math.min(fa, ya - top), iz0, ix0, ya - top, iz0, ix1, Math.min(fb, yb - top), iz1, ix1, yb - top, iz1);
           kerb.uv.push(sd, 0, sd, 0.2, sd + Math.hypot(bx - ax, bz - az), 0, sd + Math.hypot(bx - ax, bz - az), 0.2);
           if ((az - bz) * nx + (bx - ax) * nz > 0) kerb.idx.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
           else kerb.idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
@@ -13749,7 +13849,7 @@ export async function buildPasirRisCourse(
       );
       onTile('far', k, 'paving cut', (_kit, acc) => cutPaving(k, acc('road')));
       onTile('far', k, 'walls to kerb', (_kit, acc) => wallsToKerb(k, acc('deck')));
-      onTile('far', k, 'wall gaps', (kit, acc) => wallGaps(k, acc('deck'), acc('kerbSide'), kit));
+      onTile('far', k, 'wall gaps', (kit, acc) => wallGaps(k, acc('deck'), acc('kerbSide'), kit, acc('kerbFoot')));
     }
   }
   /** (For the checks: the outline's sides within r of (x, z), and what each gets at its nearest point.) */
@@ -13974,7 +14074,7 @@ export async function buildPasirRisCourse(
    */
   /** Each acc's sheets drawn by band(), as [first vertex, count]: see wallsToKerb. */
   const bandSheets = new WeakMap<Acc, number[]>();
-  const band = (acc: Acc, pts: XZ[], cum: number[], k0: number, k1: number, offIn: number | ((k: number) => number), y: (k: number) => number, belowIn: number | ((k: number) => number), aboveIn: number | ((k: number) => number), keep: (k: number) => boolean, ext: [number, number] = [0, 0], endAbove?: (k: number, off: number) => number, open?: (k: number, t: number) => boolean, sec?: { lo: number; hi: number; join?: (k: number) => { d: XZ; m: number } | null }) => {
+  const band = (acc: Acc, pts: XZ[], cum: number[], k0: number, k1: number, offIn: number | ((k: number) => number), y: (k: number) => number, belowIn: number | ((k: number) => number), aboveIn: number | ((k: number) => number), keep: (k: number) => boolean, ext: [number, number] = [0, 0], endAbove?: (k: number, off: number) => number, open?: (k: number, t: number) => boolean, sec?: { lo: number; hi: number; join?: (k: number) => { d: XZ; m: number } | null }, edgeEnds = false) => {
     const base = acc.pos.length / 3;
     // (Kept pieces, worked out first: where a run of them ends, its top may
     // come down to endAbove there, as a wall comes out of the ground.)
@@ -14004,6 +14104,10 @@ export async function buildPasirRisCourse(
       const below = typeof belowIn === 'number' ? belowIn : belowIn(k);
       let above = typeof aboveIn === 'number' ? aboveIn : aboveIn(k);
       if (endAbove && k > k0 && k < k1 && kept[k - k0 - 1] !== kept[k - k0]) above = Math.min(above, endAbove(k, kept[k - k0] ? k - 1 : k));
+      // (Where asked, at this stretch's own ends too: the piece just past
+      // either end is drawn by the next stretch, or is the next road's, and
+      // endAbove says from its own drop whether the wall runs on there.)
+      if (endAbove && edgeEnds && ((k === k0 && kept[0]) || (k === k1 && kept[k1 - k0 - 1]))) above = Math.min(above, endAbove(k, k === k0 ? k0 - 1 : k1));
       V.push([x, yk - below, z, yk + above]);
     }
     // (Where a run of kept pieces ends inside this stretch, its last piece is
