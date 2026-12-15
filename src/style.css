@@ -289,3 +289,13 @@ body.flying .btn.flybtn { right: max(12px, env(safe-area-inset-right)); }
   position: absolute; left: 50%; bottom: max(4px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30;
   background: #7a3cc2; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 8px; pointer-events: none;
 }
+
+/* Test bench view switches (benchview.ts): while flying, down the right under Drive. */
+.bench-view {
+  position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 56px); right: max(12px, env(safe-area-inset-right));
+  z-index: 3; flex-direction: column; gap: 6px; align-items: flex-end;
+}
+.bench-view .btn { min-width: 0; padding: 0 12px; height: 38px; font-size: 13px; opacity: 0.6; }
+.bench-view .btn.on { opacity: 1; }
+.bench-view { display: none; }
+body.flying .bench-view { display: flex; }
