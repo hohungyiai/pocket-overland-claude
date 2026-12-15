@@ -9671,7 +9671,7 @@ export async function buildPasirRisCourse(
    * KERB_SKIRT, under the road beside it, in the kerb's sides' mesh.
    */
   const KERB_SKIRT = 0.2, KERB_CLIMB = 0.25;
-  const kerbSkirt = (acc: Acc, i0: number, side: Acc) => {
+  const kerbSkirt = (acc: Acc, i0: number, side: Acc, keep?: (x: number, z: number) => boolean) => {
     const P = acc.pos, I = acc.idx;
     const key = (i: number) => `${Math.round(P[3 * i] * 1000)},${Math.round(P[3 * i + 2] * 1000)}`;
     const seen = new Map<string, number>();
@@ -9686,6 +9686,7 @@ export async function buildPasirRisCourse(
         if (seen.get(ek(i, j)) !== 1 || key(i) === key(j)) continue;
         const b = side.pos.length / 3;
         const [xi, yi, zi, xj, yj, zj] = [P[3 * i], P[3 * i + 1], P[3 * i + 2], P[3 * j], P[3 * j + 1], P[3 * j + 2]];
+        if (keep && !keep((xi + xj) / 2, (zi + zj) / 2)) continue;
         side.pos.push(xi, yi, zi, xj, yj, zj, xj, yj - KERB_SKIRT, zj, xi, yi - KERB_SKIRT, zi);
         side.uv.push(xi + zi, yi, xj + zj, yj, xj + zj, yj - KERB_SKIRT, xi + zi, yi - KERB_SKIRT);
         side.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -13580,7 +13581,29 @@ export async function buildPasirRisCourse(
                   // -110.3,-49.8.)
                   let up = false;
                   for (let j = a; j <= b && !up; j++) up = climbed.has(j);
+                  // (And with the new heights, by a nose: two roads parting
+                  // there at heights the solve set, the kerb between them
+                  // stood 11 cm over the Tampines Viaduct ramp with nothing
+                  // under its edge, 1264.6,1895.0 to 1276.3,1892.8.)
+                  // (Its edge on the road's side only: down its outer edge
+                  // the kerb's side and the walls stand already, and a face
+                  // there too lay on them, 70 more flickering on the bench.)
+                  let high = false;
+                  const own = new Set<number>();
+                  for (let j = a; j <= b && HEIGHTS_NEW && !up; j++) {
+                    const r = mk(of2[j])?.road ?? -1;
+                    if (r < 0) continue;
+                    own.add(r);
+                    const ry = stripTop(r, Q2[j][0], Q2[j][1]);
+                    if (ry === ry && hK2[j] - KERB_UP - ry > 0.05) high = true;
+                  }
                   if (up) kerbSkirt(kerb, i0, side);
+                  else if (high)
+                    kerbSkirt(kerb, i0, side, (x, z) => {
+                      let on = false;
+                      roads.each(x, z, 12, (o, seg, u, dd) => void (!on && own.has(o) && dd <= drawnHalf(o, seg, u) + 0.12 && (on = true)));
+                      return on;
+                    });
                 } else {
                   const i0 = kerb.idx.length;
                   strip(kerb, Q2, qc2, a, b, (0.03 - lipOff) / 2, 0.07, { lo, hi, off: (0.03 + lipOff) / 2, yAt: (j) => hK2[j], bisect: true, yXZ });
