@@ -2227,7 +2227,9 @@ export async function buildPasirRisCourse(
         // From m.L alone, the TPE's ramp, eased in over 40 m, rose off the
         // slip road it leaves before the nose: the island between them a
         // tilted grey wedge, 2130,2260.)
-        const L = Math.max(m.L, mateRoom(i, m));
+        // (Not past 40 m: two carriageways running on side by side
+        // further, a road apart, part in height as they were, 2244,2404.)
+        const L = Math.max(m.L, Math.min(40, mateRoom(i, m)));
         if (dd > L + 30) continue;
         const wt = Math.max(0, dd - L) * 0.05;
         if (!sampleOf[m.o]) (FQ.push(q), FW.push(wt), FT.push(T[q]));
