@@ -1007,7 +1007,9 @@ export async function buildPasirRisCourse(
   // (rgToday: heights worked out as today's map has them, 5% ramps, so
   // the solve can keep two roads that touch as they were today.)
   let rgToday = false;
-  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
+  /** Expressway ramps kept at RAMP_GRADE: see lift. */
+  const rgKeep = new Uint8Array(edges.length);
+  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && !rgKeep[i] && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
   // (How far apart in height two roads may stand and still be paved across
   // where they part: 25 cm on redrawn maps, whose kerbs and walls stand
   // between roads further apart (feedback 9); 0.8 m on today's map, which
@@ -1412,6 +1414,7 @@ export async function buildPasirRisCourse(
   const landCache = new Map<number, number>();
   const holdLen = new Float32Array(edges.length * 2); // see baseHold
   const lift = () => {
+    rgKeep.fill(0);
     thruSlopeCache.clear();
     stripShapes.clear();
     landCache.clear();
@@ -1445,7 +1448,17 @@ export async function buildPasirRisCourse(
       if (r0 < jRel[j]) continue;
       for (const i of jE[j] ?? []) {
         if (elevated[i]) continue;
-        raise(edges[i].a === j ? edges[i].b : edges[i].a, jRel[j] - rg(i) * runLen(i));
+        const o = edges[i].a === j ? edges[i].b : edges[i].a;
+        // (A junction on the ground, where three or more roads meet, stays
+        // there: where an expressway's ramp down to it would not reach the
+        // ground at 4% but does at RAMP_GRADE, that ramp keeps RAMP_GRADE.
+        // Lifted 0.87 m by the PIE's 4% ramp, the joint where a slip road
+        // leaves it put both carriageways and the slip road on banks, the
+        // slip road diving away under the flyover beside, the two parting
+        // in height right at the nose: its island a sunken trench between
+        // grey kerb faces, 1176.8,1885.)
+        if (rg(i) < RAMP_GRADE && !deckEnd[o] && (jE[o]?.length ?? 0) >= 3 && jRel[o] <= 0.01 && jRel[j] - rg(i) * runLen(i) > 0.01 && jRel[j] - RAMP_GRADE * runLen(i) <= 0.01) rgKeep[i] = 1;
+        raise(o, jRel[j] - rg(i) * runLen(i));
       }
     }
   };
@@ -2946,10 +2959,12 @@ export async function buildPasirRisCourse(
   };
   /** Median slots between roads lying on the ground (see jTopOwn). */
   const slotFlat = new Map<number, boolean>();
-  /** Road i's height on its line inside its junction at end `end`, at the point nearest (x, z) (y: at its mouth). */
+  /** Road i's height on its line inside its junction at end `end`, at the point nearest (x, z) (y: at its mouth); that point in lineAt. */
+  const lineAt: XZ = [NaN, NaN];
   const lineIn = (i: number, end: number, x: number, z: number, y: number) => {
     const P = EP[i], cum = ECUM[i], Y = deckY(i);
     const s0 = end === 0 ? 0 : ELEN[i] - (JX.trimB[i] || 0), s1 = end === 0 ? JX.trimA[i] || 0 : ELEN[i];
+    lineAt[0] = lineAt[1] = NaN;
     if (s1 - s0 < 0.01) return y;
     let best = Infinity, by = y;
     for (let k = 0; k + 1 < P.length; k++) {
@@ -2959,7 +2974,7 @@ export async function buildPasirRisCourse(
       const ua = Math.max(0, (s0 - cum[k]) / l), ub = Math.min(1, (s1 - cum[k]) / l);
       const u = Math.max(ua, Math.min(ub, ((x - P[k][0]) * vx + (z - P[k][1]) * vz) / (vx * vx + vz * vz || 1)));
       const d = Math.hypot(P[k][0] + vx * u - x, P[k][1] + vz * u - z);
-      if (d < best) (best = d), (by = lerp(Y[k], Y[k + 1], u));
+      if (d < best) (best = d), (by = lerp(Y[k], Y[k + 1], u)), (lineAt[0] = P[k][0] + vx * u), (lineAt[1] = P[k][1] + vz * u);
     }
     return by;
   };
@@ -2999,8 +3014,16 @@ export async function buildPasirRisCourse(
       // 0.7 m in a straight blend from one mouth to the next while the
       // roads through it stood level: up to 0.36 m under them, the ground
       // and kerbs laid on the roads, grass over the paving, 2068.3,2103.6.)
-      const yq = HEIGHTS_NEW && y === y ? lineIn(m.line, m.end, x, z, y) : y;
-      const h = y === y ? (oneLine ? yq + t * clampDrop(g - gm, Math.hypot(x - m.q[0], z - m.q[1])) : lerp(y, g + r, t)) : g;
+      // (And a road on the ground there, the ground's fall from that point,
+      // not from its mouth: its line already follows the ground from the
+      // mouth in, and counted twice, the paving sank up to 7 cm under the
+      // TPE running through it, its edge line floating, 1675.7,1105.6.)
+      let yq = y, qx = m.q[0], qz = m.q[1], gq = gm;
+      if (HEIGHTS_NEW && y === y) {
+        yq = lineIn(m.line, m.end, x, z, y);
+        if (lineAt[0] === lineAt[0]) (qx = lineAt[0]), (qz = lineAt[1]), (gq = dropAt(qx, qz));
+      }
+      const h = y === y ? (oneLine ? yq + t * clampDrop(g - gq, Math.hypot(x - qx, z - qz)) : lerp(y, g + r, t)) : g;
       if (dd < 1e-3) return h;
       const w = 1 / (dd * dd);
       sw += w;
@@ -9308,6 +9331,10 @@ export async function buildPasirRisCourse(
         h = at(o, seg, seg);
         if (HEIGHTS_NEW) {
           if (stripOut >= 0.02) {
+            // (Never for a junction's line: there the paving is drawn, and
+            // read off past its end, a road sloping away from the junction
+            // stood the yellow line 11 cm up off it, -186.4,-57.4.)
+            if (m.joint >= 0) return;
             const was = offStrip.get(o);
             if (!was || d < was[0]) offStrip.set(o, [d, h]);
             return;
