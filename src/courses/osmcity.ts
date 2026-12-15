@@ -1001,8 +1001,11 @@ export async function buildPasirRisCourse(
   const oneLine = edges.some((e) => e.ta || e.tb);
   // (Plan "Smooth interchanges", stage 2: an expressway's ramps climb at
   // no more than its 4% limit where they have room, slip roads and others
-  // at RAMP_GRADE as before. ?heights=old: all at RAMP_GRADE.)
-  const HEIGHTS_NEW = oneLine && new URLSearchParams(pageSearch()).get('heights') !== 'old';
+  // at RAMP_GRADE as before. ?heights=old: all at RAMP_GRADE. On the
+  // interchange test bench only until stage 3, which gives the whole map
+  // its own round; ?heights=new turns them on for any redrawn map.)
+  const HEIGHTS_ARG = new URLSearchParams(pageSearch()).get('heights');
+  const HEIGHTS_NEW = oneLine && HEIGHTS_ARG !== 'old' && (HEIGHTS_ARG === 'new' || /(^|\/)interchanges\.json$/.test(mapUrl));
   const RG_OFF = new URLSearchParams(pageSearch()).get('rg') === 'old';
   // (rgToday: heights worked out as today's map has them, 5% ramps, so
   // the solve can keep two roads that touch as they were today.)
@@ -2040,7 +2043,7 @@ export async function buildPasirRisCourse(
   // the ground moves), and the headroom over and under every crossing.
   // ?heights=old: none of this, the heights as they were.
   const heightSolve = (() => {
-    if (!oneLine || new URLSearchParams(pageSearch()).get('heights') === 'old') return null;
+    if (!HEIGHTS_NEW) return null;
     const t0 = performance.now();
     const MAINR = /^(motorway|trunk)$/;
     const LINKR = /_link$/;
