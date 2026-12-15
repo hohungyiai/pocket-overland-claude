@@ -7585,12 +7585,18 @@ export async function buildPasirRisCourse(
     // you see through under it, the longer 4% ramps adding 120 of them on
     // the bench, 1647.9,1022.6 and 1277.6,1888. Over water, or over a road,
     // it stays a deck.)
-    const span = (p: XZ, k: number) => {
+    // (A road under it is looked for anywhere under its width, and a piece
+    // further on, nb the next point in: the piece either side of where its
+    // level changes is traced in both levels, and reaching over a road
+    // passing under, that road's kerb and yellow line were drawn straight
+    // across the expressway on the bridge, 1021.3,1968.6.)
+    const span = (p: XZ, k: number, nb: XZ | undefined) => {
       if (!HEIGHTS_NEW || dy[k] - heightAt(p[0], p[1]) >= LOW_SPAN) return false;
       if (isSea(p[0], p[1]) || wetSD(p[0], p[1]) < EHALF[i] + 3) return false;
+      const reach = 1 + (nb ? Math.hypot(nb[0] - p[0], nb[1] - p[1]) : 0);
       let under = false;
-      roads.each(p[0], p[1], EHALF[i] + 12, (o, seg, u, dd) => {
-        if (under || o === i || dd > EHALF[o] + 1) return;
+      roads.each(p[0], p[1], EHALF[i] + 12 + reach, (o, seg, u, dd) => {
+        if (under || o === i || dd > EHALF[o] + EHALF[i] + reach) return;
         const Y = hasProfile[o] ? deckY(o) : null;
         const yo = Y ? Y[seg] + (Y[Math.min(Y.length - 1, seg + 1)] - Y[seg]) * u : heightAt(p[0], p[1]);
         if (yo < dy[k] - 2) under = true;
@@ -7604,8 +7610,8 @@ export async function buildPasirRisCourse(
     // saw-tooth panels over the slope, -3387.8,2643.7, worse than the gap.)
     if (HEIGHTS_NEW) {
       const n = P.length;
-      for (let k = 0; k < n && (L[k] || span(P[k], k)); k++) L[k] = 1;
-      for (let k = n - 1; k >= 0 && (L[k] || span(P[k], k)); k--) L[k] = 1;
+      for (let k = 0; k < n && (L[k] || span(P[k], k, P[k + 1])); k++) L[k] = 1;
+      for (let k = n - 1; k >= 0 && (L[k] || span(P[k], k, P[k - 1])); k--) L[k] = 1;
     }
     deckLowOf.set(i, L);
     return L;
