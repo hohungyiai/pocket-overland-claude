@@ -7668,6 +7668,12 @@ export async function buildPasirRisCourse(
         const Y = hasProfile[o] ? deckY(o) : null;
         const yo = Y ? Y[seg] + (Y[Math.min(Y.length - 1, seg + 1)] - Y[seg]) * u : heightAt(p[0], p[1]);
         if (yo < dy[k] - 2) under = true;
+        // (Nor where another deck lies beside it at its height, edge to
+        // edge: the two stay decks there, as they were. Brought down, the
+        // Halus Link decks 306 and 325 were traced on the ground apart,
+        // and the island nose between them, rounded on the deck, ran on
+        // 10 m as a thin grey wall with an end face under it, -3071,-1927.)
+        else if (isDeck[o] && Y && dd <= EHALF[o] + EHALF[i] + 1 && Math.abs(yo - dy[k]) < 0.5) under = true;
       });
       return !under;
     };
