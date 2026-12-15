@@ -2880,7 +2880,16 @@ export async function buildPasirRisCourse(
     let M = jMeshOf.get(id);
     if (M !== undefined) return M;
     M = null;
-    if (oneLine && (JPOLY[id] as { closed?: boolean }).closed) {
+    // (Under the new heights a big paving, over 6 m from its middle, is
+    // drawn so too, and read off what is drawn. Drawn in squares but read
+    // as the old fan, its kerbs, lines and the ground beside it stood on a
+    // top up to 0.36 m above the paving: grass over the road, a yellow line
+    // 0.46 m up in the air, 2068.3,2103.6.)
+    const big = () => {
+      const [cx, cz] = JPOLY[id].centre;
+      return JPOLY[id].ring.some((p) => Math.hypot(p[0] - cx, p[1] - cz) > 6);
+    };
+    if (oneLine && ((JPOLY[id] as { closed?: boolean }).closed || (HEIGHTS_NEW && big()))) {
       const ring = JPOLY[id].ring;
       const P: XZ[] = [], Y: number[] = [], T: number[] = [];
       const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
@@ -2937,6 +2946,23 @@ export async function buildPasirRisCourse(
   };
   /** Median slots between roads lying on the ground (see jTopOwn). */
   const slotFlat = new Map<number, boolean>();
+  /** Road i's height on its line inside its junction at end `end`, at the point nearest (x, z) (y: at its mouth). */
+  const lineIn = (i: number, end: number, x: number, z: number, y: number) => {
+    const P = EP[i], cum = ECUM[i], Y = deckY(i);
+    const s0 = end === 0 ? 0 : ELEN[i] - (JX.trimB[i] || 0), s1 = end === 0 ? JX.trimA[i] || 0 : ELEN[i];
+    if (s1 - s0 < 0.01) return y;
+    let best = Infinity, by = y;
+    for (let k = 0; k + 1 < P.length; k++) {
+      if (cum[k + 1] < s0 || cum[k] > s1) continue;
+      const vx = P[k + 1][0] - P[k][0], vz = P[k + 1][1] - P[k][1];
+      const l = cum[k + 1] - cum[k] || 1;
+      const ua = Math.max(0, (s0 - cum[k]) / l), ub = Math.min(1, (s1 - cum[k]) / l);
+      const u = Math.max(ua, Math.min(ub, ((x - P[k][0]) * vx + (z - P[k][1]) * vz) / (vx * vx + vz * vz || 1)));
+      const d = Math.hypot(P[k][0] + vx * u - x, P[k][1] + vz * u - z);
+      if (d < best) (best = d), (by = lerp(Y[k], Y[k + 1], u));
+    }
+    return by;
+  };
   /** jTop, worked out at the point. */
   const jTopOwn = (id: number, x: number, z: number) => {
     const sh = JPOLY[id];
@@ -2967,7 +2993,14 @@ export async function buildPasirRisCourse(
       // (A raised road is level across its mouth; a road on the ground
       // follows the ground.)
       const { y, t, r, g: gm } = rels[q];
-      const h = y === y ? (oneLine ? y + t * clampDrop(g - gm, Math.hypot(x - m.q[0], z - m.q[1])) : lerp(y, g + r, t)) : g;
+      // (Under the new heights, the road's own height at the point of its
+      // line inside the junction nearest (x, z), not its mouth's: a road
+      // sloping through a big junction. Its mouth's alone, the paving fell
+      // 0.7 m in a straight blend from one mouth to the next while the
+      // roads through it stood level: up to 0.36 m under them, the ground
+      // and kerbs laid on the roads, grass over the paving, 2068.3,2103.6.)
+      const yq = HEIGHTS_NEW && y === y ? lineIn(m.line, m.end, x, z, y) : y;
+      const h = y === y ? (oneLine ? yq + t * clampDrop(g - gm, Math.hypot(x - m.q[0], z - m.q[1])) : lerp(y, g + r, t)) : g;
       if (dd < 1e-3) return h;
       const w = 1 / (dd * dd);
       sw += w;
@@ -7282,34 +7315,6 @@ export async function buildPasirRisCourse(
               road.uv.push(M.P[q][0] / 6, M.P[q][1] / 6);
             }
             T.push(...M.T);
-          } else if (HEIGHTS_NEW && Math.max(...ring.map((p) => Math.hypot(p[0] - cx, p[1] - cz))) > 6) {
-            // (A big one in 2 m cells, as a drawn joint is (jMesh). Fanned,
-            // a long merge's paving ran in triangles 12 m long, thin as
-            // slivers along its sides, standing 2 cm over its dip and
-            // tilted: a dark line across the lane, -118.2,-87.3.)
-            const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
-            const i0 = Math.floor(Math.min(...xs) / GRID_M), i1 = Math.floor(Math.max(...xs) / GRID_M);
-            const k0 = Math.floor(Math.min(...zs) / GRID_M), k1 = Math.floor(Math.max(...zs) / GRID_M);
-            for (let gi = i0; gi <= i1; gi++) {
-              const strip = clipHalf(clipHalf(ring, 0, gi * GRID_M, true), 0, (gi + 1) * GRID_M, false);
-              if (strip.length < 3) continue;
-              for (let gk = k0; gk <= k1; gk++) {
-                const cell = clipHalf(clipHalf(strip, 1, gk * GRID_M, true), 1, (gk + 1) * GRID_M, false);
-                if (cell.length < 3) continue;
-                const cb = road.pos.length / 3 - base;
-                for (const p of cell) {
-                  road.pos.push(p[0], surfY(p[0], p[1]) + lift, p[1]);
-                  road.uv.push(p[0] / 6, p[1] / 6);
-                }
-                for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(cell.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
-                  const A = cell[a], B = cell[b], C = cell[c];
-                  const w = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
-                  if (Math.abs(w) < 1e-9) continue;
-                  // (Facing up, as jMesh's.)
-                  T.push(...(w < 0 ? [cb + a, cb + b, cb + c] : [cb + a, cb + c, cb + b]));
-                }
-              }
-            }
           } else if (pos && neg) {
             for (const p of ring) {
               road.pos.push(p[0], surfY(p[0], p[1]) + lift, p[1]);
