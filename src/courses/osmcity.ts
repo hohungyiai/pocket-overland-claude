@@ -2196,6 +2196,22 @@ export async function buildPasirRisCourse(
         const dir = end === a ? 1 : -1;
         for (let m = 1; m <= 3 && end + dir * m >= a && end + dir * m < b; m++) if (PIN[end + dir * m] !== PIN[end + dir * m]) PIN[end + dir * m] = T[end + dir * m];
       }
+    /** How far from their joint mate m's edge and road i's are 2.5 m apart. */
+    const roomOf = new Map<string, number>();
+    const mateRoom = (i: number, m: { o: number; ia: boolean; oa: boolean; L: number }) => {
+      const key = i + ',' + m.o + ',' + +m.ia + +m.oa;
+      let r = roomOf.get(key);
+      if (r === undefined) {
+        r = 0;
+        for (let dd = 0; dd <= Math.min(ELEN[i], ELEN[m.o]); dd += 1) {
+          const [x1, z1] = along(i, m.ia, dd), [x2, z2] = along(m.o, m.oa, dd);
+          r = dd;
+          if (Math.hypot(x1 - x2, z1 - z2) - EHALF[i] - EHALF[m.o] >= 2.5) break;
+        }
+        roomOf.set(key, r);
+      }
+      return r;
+    };
     for (let q = 0; q < N; q++) {
       const { i } = AT[q];
       const s = sOf(q);
@@ -2206,9 +2222,14 @@ export async function buildPasirRisCourse(
         const dd = m.ia ? s : ELEN[i] - s;
         const so = m.oa ? dd : ELEN[m.o] - dd;
         if (so < 0 || so > ELEN[m.o]) continue;
-        // (Parting as a taper does, 1 in 20.)
-        if (dd > m.L + 30) continue;
-        const wt = Math.max(0, dd - m.L) * 0.05;
+        // (Parting as a taper does, 1 in 20: from where their edges are
+        // 2.5 m apart, room for an island, if that is further than m.L.
+        // From m.L alone, the TPE's ramp, eased in over 40 m, rose off the
+        // slip road it leaves before the nose: the island between them a
+        // tilted grey wedge, 2130,2260.)
+        const L = Math.max(m.L, mateRoom(i, m));
+        if (dd > L + 30) continue;
+        const wt = Math.max(0, dd - L) * 0.05;
         if (!sampleOf[m.o]) (FQ.push(q), FW.push(wt), FT.push(T[q]));
         else if (mine(i, m.o)) (TA.push(q), TB.push(idxAt(m.o, so)), TW.push(wt));
       }
