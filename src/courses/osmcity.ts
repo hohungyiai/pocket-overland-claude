@@ -9291,16 +9291,36 @@ export async function buildPasirRisCourse(
     // road, the one on top is what shows: the mark lies on it.)
     // (A road laid on the ground too, an edge line on its strip: where it
     // lies over the ground between its corners, or over the paving.)
+    const take = (h: number) => {
+      if (y !== y || (h > y && h - y < (m.joint >= 0 ? 0.5 : 1.5))) y = h;
+    };
+    // (Under the new heights, a road read off its strip only where none of
+    // its pieces' strips is drawn there, and then at its nearest piece: at
+    // the nearest point of a piece further along, a road climbing 6% out of
+    // a junction stood the junction's yellow line 16 cm up off the paving,
+    // -169.5,-52.2.)
+    const offStrip = new Map<number, [number, number]>();
+    const onStrip = new Set<number>();
     roads.each(x, z, 12, (o, seg, u, d) => {
       if ((o === m.road && m.joint < 0) || (!hasProfile[o] && !onTop) || JX.internal[o] || !onLvl(o, seg, m.lvl) || !outlined[o] || d > drawnHalf(o, seg, u) + 0.4) return;
       let h: number;
-      if (hasProfile[o]) h = at(o, seg, seg);
-      else {
+      if (hasProfile[o]) {
+        h = at(o, seg, seg);
+        if (HEIGHTS_NEW) {
+          if (stripOut >= 0.02) {
+            const was = offStrip.get(o);
+            if (!was || d < was[0]) offStrip.set(o, [d, h]);
+            return;
+          }
+          onStrip.add(o);
+        }
+      } else {
         h = stripTop(o, x, z, seg - 1, seg + 1);
         if (stripOut >= 0.02) return;
       }
-      if (y !== y || (h > y && h - y < (m.joint >= 0 ? 0.5 : 1.5))) y = h;
+      take(h);
     });
+    for (const [o, [, h]] of offStrip) if (!onStrip.has(o)) take(h);
     // (And where a joint's level pad reaches over the end of a climbing
     // road, a few cm above it: a line on the road went under the pad's
     // edge and showed as a step.)
