@@ -6777,7 +6777,9 @@ export async function buildPasirRisCourse(
             for (let v = Math.max(k0, 1); v < k1; v++) {
               if (low(v - 1) === low(v)) continue;
               const { nx, nz } = section(pts, v, cut.lo, cut.hi, opt.join);
-              const w = halfAt(v) + WALL_OUT, [px, pz] = pts[v], top = dy[v] + 0.09;
+              // (Its top 6 cm under the road, inside the deck: at the road's
+              // own height its edge could stand proud of the surface.)
+              const w = halfAt(v) + WALL_OUT, [px, pz] = pts[v], top = dy[v] + 0.09 - 0.06;
               const xi = px + nx * w, zi = pz + nz * w, xj = px - nx * w, zj = pz - nz * w;
               const fi = Math.min(heightAt(xi, zi), heightAt(px, pz)) - 0.3, fj = Math.min(heightAt(xj, zj), heightAt(px, pz)) - 0.3;
               if (top - Math.max(fi, fj) < 0.3) continue;
@@ -7276,6 +7278,34 @@ export async function buildPasirRisCourse(
               road.uv.push(M.P[q][0] / 6, M.P[q][1] / 6);
             }
             T.push(...M.T);
+          } else if (HEIGHTS_NEW && Math.max(...ring.map((p) => Math.hypot(p[0] - cx, p[1] - cz))) > 6) {
+            // (A big one in 2 m cells, as a drawn joint is (jMesh). Fanned,
+            // a long merge's paving ran in triangles 12 m long, thin as
+            // slivers along its sides, standing 2 cm over its dip and
+            // tilted: a dark line across the lane, -118.2,-87.3.)
+            const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+            const i0 = Math.floor(Math.min(...xs) / GRID_M), i1 = Math.floor(Math.max(...xs) / GRID_M);
+            const k0 = Math.floor(Math.min(...zs) / GRID_M), k1 = Math.floor(Math.max(...zs) / GRID_M);
+            for (let gi = i0; gi <= i1; gi++) {
+              const strip = clipHalf(clipHalf(ring, 0, gi * GRID_M, true), 0, (gi + 1) * GRID_M, false);
+              if (strip.length < 3) continue;
+              for (let gk = k0; gk <= k1; gk++) {
+                const cell = clipHalf(clipHalf(strip, 1, gk * GRID_M, true), 1, (gk + 1) * GRID_M, false);
+                if (cell.length < 3) continue;
+                const cb = road.pos.length / 3 - base;
+                for (const p of cell) {
+                  road.pos.push(p[0], surfY(p[0], p[1]) + lift, p[1]);
+                  road.uv.push(p[0] / 6, p[1] / 6);
+                }
+                for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(cell.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
+                  const A = cell[a], B = cell[b], C = cell[c];
+                  const w = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
+                  if (Math.abs(w) < 1e-9) continue;
+                  // (Facing up, as jMesh's.)
+                  T.push(...(w < 0 ? [cb + a, cb + b, cb + c] : [cb + a, cb + c, cb + b]));
+                }
+              }
+            }
           } else if (pos && neg) {
             for (const p of ring) {
               road.pos.push(p[0], surfY(p[0], p[1]) + lift, p[1]);
