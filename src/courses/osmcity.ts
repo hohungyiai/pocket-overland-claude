@@ -2233,7 +2233,14 @@ export async function buildPasirRisCourse(
         if (dd > L + 30) continue;
         const wt = Math.max(0, dd - L) * 0.05;
         if (!sampleOf[m.o]) (FQ.push(q), FW.push(wt), FT.push(T[q]));
-        else if (mine(i, m.o)) (TA.push(q), TB.push(idxAt(m.o, so)), TW.push(wt));
+        // (Past where they leave the joint side by side, two mates are held
+        // no closer than they are today: the Tampines Viaduct ramp 416 and
+        // the slip road 419 beside it, 0.4 m apart today near 1255,1898,
+        // were pulled level there and the ramp sagged to meet it.)
+        else if (mine(i, m.o)) {
+          const qo = idxAt(m.o, so);
+          (TA.push(q), TB.push(qo), TW.push(dd > m.L ? Math.max(wt, Math.abs(TD[q] - TD[qo])) : wt));
+        }
       }
       // (Touching and crossing roads looked for every other metre: the
       // ties hold their neighbours through the slopes' own limits.)
@@ -2308,6 +2315,24 @@ export async function buildPasirRisCourse(
     let iters = 0, runIters = 0;
     const ys = Float64Array.from(Y), t = Float64Array.from(T), lo = Float64Array.from(LO), hi = Float64Array.from(HI), pin = Float64Array.from(PIN), c = Float64Array.from(C), mob = Float64Array.from(MOB);
     const cap = Float64Array.from(G);
+    // (A road that only fell on its way, or only climbed, keeps doing so:
+    // no dip or hump that it did not have. Held only by the slopes' limits
+    // and its ties, the ramp down off the Tampines Viaduct ran on down at
+    // 8% past where the slip road beside it, eased, was still 0.4 m
+    // higher, then climbed back up to meet it at their joint: a sag a car
+    // took at 1.6 g, 1260,1894.)
+    const upMax = new Float64Array(N).fill(Infinity), dnMax = new Float64Array(N).fill(Infinity);
+    for (const { a, b } of runAt)
+      for (let g0 = a; g0 < b; ) {
+        let g1 = g0;
+        while (g1 + 1 < b && AT[g1 + 1].i === AT[g0].i) g1++;
+        let rise = 0, drop = 0;
+        for (let q = g0; q < g1; q++) (rise = Math.max(rise, T[q + 1] - T[q])), (drop = Math.max(drop, T[q] - T[q + 1]));
+        const fall = T[g0] - T[g1];
+        if (fall > 1 && rise < 0.05) for (let q = g0; q < g1; q++) upMax[q] = Math.max(0, T[q + 1] - T[q]) + 0.002;
+        if (fall < -1 && drop < 0.05) for (let q = g0; q < g1; q++) dnMax[q] = Math.max(0, T[q] - T[q + 1]) + 0.002;
+        g0 = g1 + 1;
+      }
     const ta = Int32Array.from(TA), tb = Int32Array.from(TB), tw = Float64Array.from(TW);
     const fq = Int32Array.from(FQ), fw = Float64Array.from(FW), ft = Float64Array.from(FT);
     const sa = Int32Array.from(SA), sb = Int32Array.from(SB), sn = Float64Array.from(SN);
@@ -2352,7 +2377,8 @@ export async function buildPasirRisCourse(
           }
           for (let q = a; q < b - 1; q++) {
             const d = ys[q + 1] - ys[q], m = Math.min(cap[q], cap[q + 1]);
-            const e = d > m ? d - m : d < -m ? d + m : 0;
+            const hiD = Math.min(m, upMax[q]), loD = -Math.min(m, dnMax[q]);
+            const e = d > hiD ? d - hiD : d < loD ? d - loD : 0;
             if (!e) continue;
             ys[q] += e / 2;
             ys[q + 1] -= e / 2;
