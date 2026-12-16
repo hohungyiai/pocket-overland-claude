@@ -3751,6 +3751,7 @@ export async function buildPasirRisCourse(
     // Where several meet or run side by side, the highest wins.
     const nr = nearRamp(x, z);
     const nl = lowBanksReady && !lowBanksOff && nearLow(x, z);
+    let gLow = Infinity;
     if (nr || nl) {
       const h0 = h;
       if (nl) {
@@ -3758,6 +3759,8 @@ export async function buildPasirRisCourse(
         const ps = probe.s, pw = probe.w;
         lowIdx!.each(x, z, 48, (line, seg, u, d) => {
           const L = deckLow(line);
+          if (!L[seg] && !L[seg + 1]) return;
+          gLow = Math.min(gLow, d - halfNear(line, seg, u));
           if (!L[seg] || !L[seg + 1]) return;
           if (coveredNext(line, seg, u, x, z, (k) => !!L[k])) return;
           const dy = deckY(line);
@@ -3866,6 +3869,10 @@ export async function buildPasirRisCourse(
         flatIdx.each(x, z, Math.min(30, flatHalfMax + 3), near);
       }
       const clear = smoothstep(0.6, 2.6, gap);
+      // (Read at the nearest point only round the low decks' banks, this
+      // change's: elsewhere a ramp's caps as stage 2 had them, else a
+      // nose's kerb faces far from any bank changed, 1876.1,1816.2.)
+      const lw = smoothstep(36, 24, gLow);
       let bOld = h, bNew = h;
       if (nr) rampIdx.each(x, z, 48, (line, seg, u, d) => {
         const cov = HEIGHTS_NEW && coveredNext(line, seg, u, x, z, () => true);
@@ -3880,7 +3887,8 @@ export async function buildPasirRisCourse(
         if (rel <= 0.02 || top <= h0) return;
         const v = lerp(h0, top, smoothstep(inner + 2 + rel * 3, inner, d));
         if (v > bOld) bOld = v;
-        if (!cov && v > bNew) bNew = v;
+        const vn = cov ? v - 100 * lw : v;
+        if (vn > bNew) bNew = vn;
       });
       h = HEIGHTS_NEW ? lerp(bOld, bNew, clear * smoothstep(0.02, 1, bOld - h0)) : bOld;
       // ...but a bank never climbs onto a road beside it: every road keeps
@@ -3894,7 +3902,7 @@ export async function buildPasirRisCourse(
       // cut it: but only as far as a bank raised the ground here. Ground no bank raised keeps today's caps to the
       // millimetre: roads drape on it, and a few millimetres moved there
       // came out as new kerb creases and overlaps, 1762.4,2138.2.)
-      const w = HEIGHTS_NEW ? clear * smoothstep(0.02, 1, h - h0) : 0;
+      const w = HEIGHTS_NEW ? clear * lw * smoothstep(0.02, 1, h - h0) : 0;
       // (Held 1 in 2 from the kerb, the bank stood above the seal's 1 in 1
       // where the seal's reach ended, a cliff up to 2.9 m, 2076.9,2192;
       // held further out than the seal, it came down 2 m and a ramp beside
@@ -3907,9 +3915,8 @@ export async function buildPasirRisCourse(
         // (Square to its pieces only, as for the banks: read about a point
         // lower down the road it held the bank to that point's height,
         // level out to the seal's reach, a stair down the bank, -160,88.)
-        const cov = w > 0 && coveredNext(line, seg, u, x, z, () => true);
-        if (cov && w >= 1) return;
         const half = halfNear(line, seg, u);
+        const cw = w > 0 && lw > 0 && coveredNext(line, seg, u, x, z, () => true) ? lw : 0;
         const sOld = Math.max(0, d - half - 0.6) / 2;
         const sNew = elevated[line] ? sOld : Math.min(sOld, Math.max(0, d - half - kerbNew));
         const pts = EP[line];
@@ -3921,7 +3928,7 @@ export async function buildPasirRisCourse(
         // (Each cap against its own lowest yet: one road's low new cap
         // must not hide another's lower old one, a spike up through the
         // road on Bartley Road East, -2582,2144.)
-        if ((w >= 1 || yr + sOld >= Math.min(h, capOld)) && (w <= 0 || cov || yr + sNew >= Math.min(h, capNew))) return;
+        if ((w >= 1 || yr + sOld >= Math.min(h, capOld)) && (w <= 0 || yr + sNew + 100 * cw >= Math.min(h, capNew))) return;
         const under = groundUnder;
         const rel = relAlong(line, sa);
         yr += rel;
@@ -3938,7 +3945,7 @@ export async function buildPasirRisCourse(
         const tl = oneLine && rel < 1 ? tiltAt(line, sa) : 0;
         if (tl > 0) yr += tl * Math.max(0, hb - under - rel);
         if (yr + sOld < capOld) capOld = yr + sOld;
-        if (!cov && yr + sNew < capNew) capNew = yr + sNew;
+        if (yr + sNew + 100 * cw < capNew) capNew = yr + sNew + 100 * cw;
       });
       // (A raised road's own cap stays sharp: along its own bank it lies
       // just under the bank's top, and rounded it pulled the top down in a
