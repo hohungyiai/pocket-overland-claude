@@ -3910,11 +3910,13 @@ export async function buildPasirRisCourse(
       // seal, it climbed into the TPE nose's grass, 1361,596. So level to
       // the seal's 1 in 1 and up it, until it meets today's 1 in 2.)
       const kerbNew = 0.35 + SEAL + UNDER;
-      // (Its foot rounded over one grid step, 1 in 1 after that: creased,
-      // the grass sheet rounded the foot on its own and stood up to 0.5 m
-      // over the coarse ground under a deck where it stopped, a dark line
-      // up the bank beside the pier, -136.5,61.)
-      const hinge = (t: number) => (t <= 0 ? 0 : t < STEP ? (t * t) / (2 * STEP) : t - STEP / 2);
+      // (Its foot rounded over half a grid step, 1 in 1 after that:
+      // creased, the grass sheet rounded the foot on its own and stood up
+      // to 0.5 m over the coarse ground under a deck where it stopped, a
+      // dark line up the bank beside the pier, -136.5,61. Over a whole
+      // step, the 1 in 1 came 2 m lower and the grass beside the raised
+      // TPE fell away from its kerb, its wall bared, 1800.3,1461.8.)
+      const hinge = (t: number) => (t <= 0 ? 0 : t < STEP / 2 ? (t * t) / STEP : t - STEP / 4);
       let capOld = Infinity, capNew = Infinity;
       rampIdx.each(x, z, 30, (line, seg, u, d) => {
         // (Square to its pieces only, as for the banks: read about a point
@@ -3967,7 +3969,7 @@ export async function buildPasirRisCourse(
       // (Under the new heights as the seal holds it, then 1 in 1 back up to
       // today's 1 in 2, as for a raised road above.)
       if (over > 0)
-        flatIdx.each(x, z, Math.min(30, Math.max(flatHalfMax + 0.6 + 2 * over, w > 0 ? flatHalfMax + kerbNew + STEP / 2 + over : 0) + 1e-6), (line, seg, u, d) => {
+        flatIdx.each(x, z, Math.min(30, Math.max(flatHalfMax + 0.6 + 2 * over, w > 0 ? flatHalfMax + kerbNew + STEP / 4 + over : 0) + 1e-6), (line, seg, u, d) => {
           const half = halfNear(line, seg, u);
           const a = hb + Math.max(0, d - half - 0.6) / 2;
           if (a < fOld) fOld = a;
