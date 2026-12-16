@@ -15000,7 +15000,10 @@ export async function buildPasirRisCourse(
       const [hh, ss, ll, jit] = kind.hues;
       const b = kind.collide ? kit.body() : null;
       list.forEach((p, i) => {
-        const y = heightAt(p.x, p.z);
+        // (Under the new heights, on the ground as drawn: on a bank the
+        // drawn 2 m grid strays up to 0.6 m from the smooth ground between
+        // its points, a tree standing in the air or sunk, -3449.6,-1524.9.)
+        const y = HEIGHTS_NEW ? groundY(p.x, p.z) : heightAt(p.x, p.z);
         dummy.position.set(p.x, y - 0.05, p.z);
         dummy.rotation.set(0, rand() * Math.PI * 2, 0);
         if (name === 'shrub') dummy.scale.set(p.s * 1.3, p.s * 0.8, p.s * 1.3);
