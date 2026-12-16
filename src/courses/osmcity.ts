@@ -2507,6 +2507,40 @@ export async function buildPasirRisCourse(
   let lowNear: Uint8Array | null = null;
   /** How far under a deck's road the spill slope under its end stays: the deck's depth, 1.2 m, and as much again clear of it. */
   const SPILL_UNDER = 2.4;
+  /** (SEAL and UNDER, see groundAt: here, before rawHeight first runs.) */
+  const SEAL = 6;
+  /** How far the sealed ground lies below a road's own height (its drawn surface is ROAD_LIFT above that). */
+  const UNDER = 0.12;
+  /** Side by side low decks whose banks' shoulders are closer than this share one embankment. */
+  const BANK_FILL = 16;
+  /** How much height a rounded crease between a bank and the slope that cuts it spreads over. */
+  const CREASE = 2;
+  /** min(a, b), rounded over k where they are close (never above either). */
+  const softMin = (a: number, b: number, k: number) => {
+    const t = Math.max(k - Math.abs(a - b), 0) / k;
+    return Math.min(a, b) - (t * t * k) / 4;
+  };
+  /**
+   * Whether a piece's hit at (x, z), taken at one of its two end points,
+   * is the next piece's to give: true where the next piece on past that
+   * point (its points ok by ok) comes nearer (x, z) than the point does.
+   * Only the road's nearest point counts: a bank or a cap read about each
+   * point as well stood up in ripples and stairs where the road climbs,
+   * each point's round of ground at its own height, -140,50 and -160,88.
+   */
+  const coveredNext = (line: number, seg: number, u: number, x: number, z: number, ok: (k: number) => boolean) => {
+    const P = EP[line];
+    let a: number, b: number;
+    const back = u <= 0;
+    if (back && seg > 0) (a = seg - 1), (b = seg);
+    else if (u >= 1 && seg + 2 < P.length) (a = seg + 1), (b = seg + 2);
+    else return false;
+    if (!ok(a) || !ok(b)) return false;
+    const vx = P[b][0] - P[a][0], vz = P[b][1] - P[a][1];
+    const t = ((x - P[a][0]) * vx + (z - P[a][1]) * vz) / (vx * vx + vz * vz || 1);
+    return back ? t < 1 : t > 0;
+  };
+  const bankOf = new Map<number, { b: number; key: number; top: number; rel: number; g: number; cx: number; cz: number }>();
   const nearLow = (x: number, z: number) => {
     if (!lowIdx) return false;
     if (!lowNear) {
@@ -3725,6 +3759,7 @@ export async function buildPasirRisCourse(
         lowIdx!.each(x, z, 48, (line, seg, u, d) => {
           const L = deckLow(line);
           if (!L[seg] || !L[seg + 1]) return;
+          if (coveredNext(line, seg, u, x, z, (k) => !!L[k])) return;
           const dy = deckY(line);
           let top = lerp(dy[seg], dy[seg + 1], u) - ROAD_LIFT - UNDER;
           // (Past the stretch's end, where the deck carries on, the bank
@@ -3747,14 +3782,45 @@ export async function buildPasirRisCourse(
           }
           const rel = top - h0;
           const inner = halfNear(line, seg, u) + 1.5;
-          if (rel <= 0.02 || l > inner + 2 + rel * 3) return;
-          h = Math.max(h, lerp(h0, top, smoothstep(inner + 2 + rel * 3, inner, l)));
+          if (rel <= 0.02 || l > inner + 2 + rel * 3 + BANK_FILL) return;
+          const b = lerp(h0, top, smoothstep(inner + 2 + rel * 3, inner, l));
+          const g = Math.max(0, l - inner);
+          // (Its bank the highest of its pieces; the piece whose top, carried
+          // out at 1 in 2, stands highest here is the one a fill starts from.)
+          const key = top - g / 2;
+          const o = bankOf.get(line);
+          if (o) o.b = Math.max(o.b, b);
+          if (o && o.key >= key) return;
+          const P1 = EP[line][seg], P2 = EP[line][seg + 1], uu = Math.min(1, Math.max(0, u));
+          bankOf.set(line, { b: o ? o.b : b, key, top, rel, g, cx: lerp(P1[0], P2[0], uu) - x, cz: lerp(P1[1], P2[1], uu) - z });
         });
+        // (Each road's own bank first, the best of its pieces; then where
+        // two low decks run side by side, -140,66, the ground between their
+        // banks is filled from one top to the other: one embankment carries
+        // both, not two ridges with a gully between them.)
+        const banks = [...bankOf.values()];
+        bankOf.clear();
+        for (const A of banks) h = Math.max(h, A.b);
+        for (let i = 0; i < banks.length; i++)
+          for (let j = i + 1; j < banks.length; j++) {
+            const A = banks[i], B = banks[j];
+            // (Only between them: faded out as the two lie less and less on
+            // opposite sides, round a stretch's end, not cut off there.)
+            const c = (A.cx * B.cx + A.cz * B.cz) / (Math.hypot(A.cx, A.cz) * Math.hypot(B.cx, B.cz) + 1e-9);
+            const g = A.g + B.g;
+            if (c >= 0 || g >= BANK_FILL) continue;
+            const f = g > 0 ? (A.top * B.g + B.top * A.g) / g : Math.max(A.top, B.top);
+            // (Fading out as either bank comes down to the ground, so the
+            // fill ends with the lower bank, not in a step.)
+            const w = smoothstep(BANK_FILL, BANK_FILL - 4, g) * smoothstep(0.02, 1.5, Math.min(A.rel, B.rel)) * smoothstep(0, -0.5, c);
+            h = Math.max(h, lerp(Math.max(A.b, B.b), Math.max(f, A.b, B.b), w));
+          }
         // (Past the stretch's end its bank runs on under the deck as a
         // slope, kept SPILL_UNDER under the deck's road, a beam's depth and
         // a beam's depth again clear of its underside, and never lower than
         // the ground was: so a deck's end sits on the grass, the end face
         // only what still shows above it.)
+        let spill = Infinity;
         if (h > h0)
           lowIdx!.each(x, z, 30, (line, seg, u, d) => {
             const L = deckLow(line);
@@ -3765,14 +3831,19 @@ export async function buildPasirRisCourse(
             const half = halfNear(line, seg, u);
             if (d > half + 2 + 30) return;
             const dy = deckY(line);
-            const cap = lerp(dy[seg], dy[seg + 1], u) - SPILL_UNDER + Math.max(0, d - half - 0.5) / 2;
-            if (cap < h) h = Math.max(h0, cap);
+            spill = Math.min(spill, lerp(dy[seg], dy[seg + 1], u) - SPILL_UNDER + Math.max(0, d - half - 0.5) / 2);
           });
+        // (Rounded where the slope meets the bank: a sharp crease drawn on
+        // the 2 m grid comes out as a saw-tooth, 2081,2188.)
+        // (Rounded from CREASE above as well as below: cut off where the
+        // slope passes the bank's height it left a step, -140,40.)
+        if (spill < h + CREASE) h = Math.max(h0, softMin(h, spill, CREASE));
         probe.s = ps;
         probe.w = pw;
         lowBanksOff = false;
       }
       if (nr) rampIdx.each(x, z, 48, (line, seg, u, d) => {
+        if (HEIGHTS_NEW && coveredNext(line, seg, u, x, z, () => true)) return;
         const inner = halfNear(line, seg, u) + 1.5;
         if (d > inner + 2 + 3 * DECK_H * 2 || d > inner + 2 + relTop[line] * 3) return;
         const pts = EP[line];
@@ -3789,15 +3860,25 @@ export async function buildPasirRisCourse(
       // steeper than 1 in 2. (Where that cuts a bank short, the raised road
       // gets a retaining wall.)
       // (A raised road first: its own height, measured from its base.)
+      let capMin = Infinity;
+      const crease = HEIGHTS_NEW && h > h0 + 0.02 ? CREASE : 0;
       rampIdx.each(x, z, 30, (line, seg, u, d) => {
-        const slack = Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
+        // (Square to its pieces only, as for the banks: read about a point
+        // lower down the road it held the bank to that point's height,
+        // level out to the seal's reach, a stair down the bank, -160,88.)
+        if (HEIGHTS_NEW && coveredNext(line, seg, u, x, z, () => true)) return;
+        // (Under the new heights, a ramp on the ground's seal as the roads
+        // on the ground below: its 1 in 2 from where the seal lets go, or
+        // the seal cut the bank off in a cliff where its reach ends, ramp
+        // 284 beside deck 70 at 2076.9,2192.)
+        const slack = HEIGHTS_NEW && !elevated[line] ? Math.max(0, d - halfNear(line, seg, u) - 0.35 - SEAL) / 2 - UNDER : Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
         const pts = EP[line];
         const sl = Math.hypot(pts[seg + 1][0] - pts[seg][0], pts[seg + 1][1] - pts[seg][1]);
         const sa = ECUM[line][seg] + u * sl;
         let yr = roadBase(line, sa, lerp(pts[seg][0], pts[seg + 1][0], u), lerp(pts[seg][1], pts[seg + 1][1], u));
         // (A road is never below its base: one whose base alone already
         // clears this point needn't work out how far above it stands.)
-        if (yr + slack >= h) return;
+        if (yr + slack >= Math.min(h, capMin)) return;
         const under = groundUnder;
         const rel = relAlong(line, sa);
         yr += rel;
@@ -3814,17 +3895,33 @@ export async function buildPasirRisCourse(
         const tl = oneLine && rel < 1 ? tiltAt(line, sa) : 0;
         if (tl > 0) yr += tl * Math.max(0, hb - under - rel);
         const cap = yr + slack;
-        if (cap < h) h = cap;
+        if (cap < capMin) capMin = cap;
       });
       // (Then the roads on the ground, which lie at hb: they only matter
       // where the ground here still stands above that, and then only those
       // near enough for their 1 in 2 to come under it.)
-      const over = h - hb;
+      // (A raised road's own cap stays sharp: along its own bank it lies
+      // just under the bank's top, and rounded it pulled the top down in a
+      // step at every point of the road, -160,88.)
+      if (capMin < h) h = capMin;
+      let capFlat = Infinity;
+      const over = h + crease - hb;
+      // (Under the new heights, measured from where the ground's seal along
+      // that road lets go, SEAL past its kerb: a bank risen from the kerb
+      // itself was then held down by the seal only as far as the seal
+      // reaches, a cliff along its end, 2076.9,2192.)
       if (over > 0)
-        flatIdx.each(x, z, Math.min(30, flatHalfMax + 0.6 + 2 * over + 1e-6), (line, seg, u, d) => {
-          const cap = hb + Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
-          if (cap < h) h = cap;
+        flatIdx.each(x, z, Math.min(30, flatHalfMax + (HEIGHTS_NEW ? 0.35 + SEAL + 2 * (over + UNDER) : 0.6 + 2 * over) + 1e-6), (line, seg, u, d) => {
+          const cap = HEIGHTS_NEW ? hb - UNDER + Math.max(0, d - halfNear(line, seg, u) - 0.35 - SEAL) / 2 : hb + Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
+          if (cap < capFlat) capFlat = cap;
         });
+      // (Under the new heights a bank cut short by a road beside it is
+      // rounded into that road's 1 in 2, not creased: drawn on the 2 m grid
+      // a crease comes out as a saw-tooth, 2081,2188. Never above either,
+      // and never below the ground as it would have been without the bank.)
+      if (crease > 0) {
+        if (capFlat < h + crease) h = Math.max(Math.min(h0, capFlat), softMin(h, capFlat, crease));
+      } else if (capFlat < h) h = capFlat;
     }
     if (s > BEACH) {
       const o = openness(x, z);
@@ -3837,13 +3934,12 @@ export async function buildPasirRisCourse(
    * under every road. The mesh is a 4 m grid of straight-edged triangles, so
    * any bump within one cell of a road can show through it once interpolated.
    * Within SEAL m of a road's kerb the ground is held just below that road's
-   * surface, and only rises again beyond that.
+   * surface, and only rises again beyond that. (SEAL and UNDER are set
+   * up with SPILL_UNDER, before rawHeight first runs.)
    */
-  const SEAL = 6;
   /** The ground an island closed in by raised roads is raised to at (x, z), or -Infinity: set once the roads' outlines are known (see islandsIn). */
   let islandFill: (x: number, z: number, lawn?: boolean) => number = () => -Infinity;
-  /** How far the sealed ground lies below a road's own height (its drawn surface is ROAD_LIFT above that). */
-  const UNDER = 0.12;
+  /** How far a road's drawn surface lies above its own height. */
   const ROAD_LIFT = 0.09;
   const sealHits: { line: number; seg: number; u: number; d: number; half: number; s: number; used?: boolean }[] = [];
   /** (Each road piece's edge heights as drawn, for heightAt: worked out once. By road, point, side and the piece whose normal it is.) */
@@ -17086,7 +17182,7 @@ export async function buildPasirRisCourse(
       gapWalls, kerbOuter, jointWalls, jointDeck, onTeeOf, isDeckSplit: (j: number) => deckSplits.has(j), needs, jCap, jCeil, deckEnd, sepA, sepB, ptA, ptB, thruJoint, relAlong, relOwn, stripShape, landOver, trims: (i: number) => [trimA(i), trimB(i)], stepAt, holdBase, ptMateA, ptMateB, roadBase, mates, jE, ELEN, tiltAt, crossDrop, LIMITS, WL, throughOf, mateOf: mate, WIDTH_RATE, runOf, runs,
       fillTop: (k: number, x: number, z: number) => fillTop(JX.shapes.length + k, x, z),
       jTop: (k: number, x: number, z: number) => jTop(k, x, z),
-      stripTop, oneLine, edges, EP, ECUM, EHALF, elevated, isDeck, embank, hasProfile, deckY, jRel, baseAt, heightAt, paths, PHALF, roads, jointsOf, drape, PCUM, pathDeck, heightSolve, relAlong0, deckLow, lvlOf };
+      stripTop, oneLine, edges, EP, ECUM, EHALF, elevated, isDeck, embank, hasProfile, deckY, jRel, baseAt, heightAt, paths, PHALF, roads, jointsOf, drape, PCUM, pathDeck, heightSolve, relAlong0, deckLow, lvlOf, groundY, rawHeight, islandFillAt: (x: number, z: number) => islandFill(x, z) };
   return {
     // (For the test benches' view switches, benchview.ts: the dry ground's
     // height, and the materials to hide or tint. Changes nothing built.)
