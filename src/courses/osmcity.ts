@@ -52,7 +52,8 @@ const SEED = 1729;
 const LAND = 2; // estate ground level above the sea, metres
 const WL = 1.3; // canal and pond water level
 const BEACH = 26; // beach width, waterline to the top of the sand
-const STEP = 4;
+/** The ground's lattice, metres: today's maps. (Under the new heights, finer: see STEP in the course.) */
+const STEP_TODAY = 4;
 // Each ring's points kept where they stand over tol from the line through
 // those kept either side: Douglas-Peucker on the ring as a ring, cut in two
 // at its first point and the point farthest from it. A point out on the
@@ -1007,6 +1008,11 @@ export async function buildPasirRisCourse(
   const HEIGHTS_ARG = new URLSearchParams(pageSearch()).get('heights');
   const HEIGHTS_NEW = oneLine && HEIGHTS_ARG !== 'old' && (HEIGHTS_ARG === 'new' || /(^|\/)interchanges\.json$/.test(mapUrl));
   const RG_OFF = new URLSearchParams(pageSearch()).get('rg') === 'old';
+  // (The ground's lattice. Under the new heights 2 m, not 4: the new
+  // heights stand low decks on grass banks, and drawn on a 4 m lattice
+  // a bank's top edge and its slopes came out as sharp ridges, triangles
+  // across them, -147.9,64.5 and -134.2,69.3.)
+  const STEP = HEIGHTS_NEW ? 2 : STEP_TODAY;
   // (rgToday: heights worked out as today's map has them, 5% ramps, so
   // the solve can keep two roads that touch as they were today.)
   let rgToday = false;
