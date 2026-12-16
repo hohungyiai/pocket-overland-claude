@@ -3720,11 +3720,29 @@ export async function buildPasirRisCourse(
           const L = deckLow(line);
           if (!L[seg] || !L[seg + 1]) return;
           const dy = deckY(line);
-          const top = lerp(dy[seg], dy[seg + 1], u) - ROAD_LIFT - UNDER;
+          let top = lerp(dy[seg], dy[seg + 1], u) - ROAD_LIFT - UNDER;
+          // (Past the stretch's end, where the deck carries on, the bank
+          // falls away along the road at 1 in 2 as well as to either side:
+          // held level out to its full width there, its sides stood on
+          // either side of the deck's end, the ground between them kept
+          // down under the deck, a trench round the end, -147.9,64.5.)
+          let l = d;
+          const P = EP[line];
+          const k = u >= 1 ? seg + 1 : u <= 0 ? seg : -1;
+          const nb = u >= 1 ? seg + 2 : seg - 1;
+          if (k >= 0 && nb >= 0 && nb < P.length && !L[nb]) {
+            const o = u >= 1 ? seg : seg + 1;
+            const tl = Math.hypot(P[k][0] - P[o][0], P[k][1] - P[o][1]) || 1;
+            const a = ((x - P[k][0]) * (P[k][0] - P[o][0]) + (z - P[k][1]) * (P[k][1] - P[o][1])) / tl;
+            if (a > 0) {
+              top -= a / 2;
+              l = Math.sqrt(Math.max(0, d * d - a * a));
+            }
+          }
           const rel = top - h0;
           const inner = halfNear(line, seg, u) + 1.5;
-          if (rel <= 0.02 || d > inner + 2 + rel * 3) return;
-          h = Math.max(h, lerp(h0, top, smoothstep(inner + 2 + rel * 3, inner, d)));
+          if (rel <= 0.02 || l > inner + 2 + rel * 3) return;
+          h = Math.max(h, lerp(h0, top, smoothstep(inner + 2 + rel * 3, inner, l)));
         });
         // (Past the stretch's end its bank runs on under the deck as a
         // slope, kept SPILL_UNDER under the deck's road, a beam's depth and
@@ -3735,6 +3753,9 @@ export async function buildPasirRisCourse(
           lowIdx!.each(x, z, 30, (line, seg, u, d) => {
             const L = deckLow(line);
             if (L[seg] && L[seg + 1]) return;
+            // (Only under the deck, not round its end over the bank: read
+            // about the end point, it dug a round pit into the bank's top.)
+            if ((u <= 0 && L[seg]) || (u >= 1 && L[seg + 1])) return;
             const half = halfNear(line, seg, u);
             if (d > half + 2 + 30) return;
             const dy = deckY(line);
