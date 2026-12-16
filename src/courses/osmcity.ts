@@ -3880,7 +3880,11 @@ export async function buildPasirRisCourse(
         if (cov && w >= 1) return;
         const half = halfNear(line, seg, u);
         const sOld = Math.max(0, d - half - 0.6) / 2;
-        const sNew = elevated[line] ? sOld : Math.max(0, d - half - kerbNew) / 2;
+        // (Level for a grid square past the kerb, then up at 1 in 1 until
+        // it meets today's 1 in 2: held 1 in 2 from there all the way, a
+        // bank between a ramp and a road below it came down 2 m and the
+        // ramp stood on a wall instead, 1817.2,1984.2.)
+        const sNew = elevated[line] ? sOld : Math.min(sOld, Math.max(0, d - half - kerbNew));
         const pts = EP[line];
         const sl = Math.hypot(pts[seg + 1][0] - pts[seg][0], pts[seg + 1][1] - pts[seg][1]);
         const sa = ECUM[line][seg] + u * sl;
@@ -3921,19 +3925,19 @@ export async function buildPasirRisCourse(
       const crease = CREASE * w;
       let fOld = Infinity, fNew = Infinity;
       const over = h + crease - hb;
-      // (Under the new heights from a grid square past the kerb, less the
-      // seal's depth, as groundAt's seal holds a bank: else the seal held it
-      // lower than this cap as far as the seal reaches and let go in a step.)
+      // (Under the new heights level for a grid square past the kerb, less
+      // the seal's depth, as groundAt's seal holds a bank, then 1 in 1 back
+      // up to today's 1 in 2: else the seal held it lower than this cap as
+      // far as the seal reaches and let go in a step.)
       // (Never below the road's own height on the road itself: a street
       // through a bank's reach sank with it, 1025,1964.)
-      const kerbOff = w > 0 ? kerbNew : 0.6;
       if (over > 0)
-        flatIdx.each(x, z, Math.min(30, flatHalfMax + kerbOff + 2 * over + 1e-6), (line, seg, u, d) => {
+        flatIdx.each(x, z, Math.min(30, flatHalfMax + 0.6 + 2 * over + 1e-6), (line, seg, u, d) => {
           const half = halfNear(line, seg, u);
           const a = hb + Math.max(0, d - half - 0.6) / 2;
           if (a < fOld) fOld = a;
           if (w > 0) {
-            const b = hb + Math.max(0, d - half - kerbNew) / 2;
+            const b = Math.min(a, hb + Math.max(0, d - half - kerbNew));
             if (b < fNew) fNew = b;
           }
         });
@@ -4079,7 +4083,8 @@ export async function buildPasirRisCourse(
       // it and the road's own points, TPE at 1438,678: from the same
       // offset as the new caps, where a bank too low for them to hold it
       // fully would otherwise stand nearer, Bartley Road East -2589,2137.)
-      if (HEIGHTS_NEW && lift > 0) cap = Math.max(cap, Math.min(yr - UNDER + Math.max(0, d - half - (0.35 + STEP + 2 * UNDER)) / 2, cap + lift));
+      // (Level for that grid square, then 1 in 1 as the caps have it.)
+      if (HEIGHTS_NEW && lift > 0) cap = Math.max(cap, Math.min(yr - UNDER + Math.max(0, d - half - (STEP + 2 * UNDER)), cap + lift));
       if (cap < h) h = cap;
     }
     // And under junctions, which reach past their roads at the corners.
