@@ -2540,6 +2540,8 @@ export async function buildPasirRisCourse(
     const t = ((x - P[a][0]) * vx + (z - P[a][1]) * vz) / (vx * vx + vz * vz || 1);
     return back ? t < 1 : t > 0;
   };
+  /** How far rawHeight's last answer stood above the ground without its banks (for groundAt's seal). */
+  let rawLift = 0;
   const bankOf = new Map<number, { b: number; key: number; top: number; rel: number; g: number; cx: number; cz: number }>();
   const nearLow = (x: number, z: number) => {
     if (!lowIdx) return false;
@@ -3749,6 +3751,7 @@ export async function buildPasirRisCourse(
     }
     // Embankments carry the roads up to the flyovers.
     // Where several meet or run side by side, the highest wins.
+    let lift = 0;
     const nr = nearRamp(x, z);
     const nl = lowBanksReady && !lowBanksOff && nearLow(x, z);
     if (nr || nl) {
@@ -3867,11 +3870,7 @@ export async function buildPasirRisCourse(
         // lower down the road it held the bank to that point's height,
         // level out to the seal's reach, a stair down the bank, -160,88.)
         if (HEIGHTS_NEW && coveredNext(line, seg, u, x, z, () => true)) return;
-        // (Under the new heights, a ramp on the ground's seal as the roads
-        // on the ground below: its 1 in 2 from where the seal lets go, or
-        // the seal cut the bank off in a cliff where its reach ends, ramp
-        // 284 beside deck 70 at 2076.9,2192.)
-        const slack = HEIGHTS_NEW && !elevated[line] ? Math.max(0, d - halfNear(line, seg, u) - 0.35 - SEAL) / 2 - UNDER : Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
+        const slack = Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
         const pts = EP[line];
         const sl = Math.hypot(pts[seg + 1][0] - pts[seg][0], pts[seg + 1][1] - pts[seg][1]);
         const sa = ECUM[line][seg] + u * sl;
@@ -3906,13 +3905,9 @@ export async function buildPasirRisCourse(
       if (capMin < h) h = capMin;
       let capFlat = Infinity;
       const over = h + crease - hb;
-      // (Under the new heights, measured from where the ground's seal along
-      // that road lets go, SEAL past its kerb: a bank risen from the kerb
-      // itself was then held down by the seal only as far as the seal
-      // reaches, a cliff along its end, 2076.9,2192.)
       if (over > 0)
-        flatIdx.each(x, z, Math.min(30, flatHalfMax + (HEIGHTS_NEW ? 0.35 + SEAL + 2 * (over + UNDER) : 0.6 + 2 * over) + 1e-6), (line, seg, u, d) => {
-          const cap = HEIGHTS_NEW ? hb - UNDER + Math.max(0, d - halfNear(line, seg, u) - 0.35 - SEAL) / 2 : hb + Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
+        flatIdx.each(x, z, Math.min(30, flatHalfMax + 0.6 + 2 * over + 1e-6), (line, seg, u, d) => {
+          const cap = hb + Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
           if (cap < capFlat) capFlat = cap;
         });
       // (Under the new heights a bank cut short by a road beside it is
@@ -3922,7 +3917,9 @@ export async function buildPasirRisCourse(
       if (crease > 0) {
         if (capFlat < h + crease) h = Math.max(Math.min(h0, capFlat), softMin(h, capFlat, crease));
       } else if (capFlat < h) h = capFlat;
+      lift = Math.max(0, h - h0);
     }
+    rawLift = lift;
     if (s > BEACH) {
       const o = openness(x, z);
       if (o > 0) h += 0.7 * o * Math.max(0, fbm(x / 50, z / 50, SEED + 9) + 0.25);
@@ -3957,6 +3954,7 @@ export async function buildPasirRisCourse(
   }
   function groundAt(x: number, z: number): number {
     let h = rawHeight(x, z);
+    const lift = rawLift;
     if (!(cell(x, z) & NEAR_ROAD)) return h;
     const ps = probe.s;
     const pw = probe.w;
@@ -4039,7 +4037,13 @@ export async function buildPasirRisCourse(
           yr = Math.min(yr, lerp(ya, yb, (o / (h0 || 1) + 1) / 2));
         }
       }
-      const cap = yr - UNDER + Math.max(0, d - half - SEAL);
+      let cap = yr - UNDER + Math.max(0, d - half - SEAL);
+      // (Under the new heights, ground a bank raised is held only as the
+      // bank's own caps hold it, 1 in 2 from the kerb, and no higher than
+      // the bank raised it: held down level the seal's full width and let
+      // go where its reach ends, the bank stood behind it in a cliff,
+      // 2076.9,2192.)
+      if (HEIGHTS_NEW && lift > 0) cap = Math.max(cap, Math.min(yr - UNDER + Math.max(0, d - half - 0.25) / 2, cap + lift));
       if (cap < h) h = cap;
     }
     // And under junctions, which reach past their roads at the corners.
