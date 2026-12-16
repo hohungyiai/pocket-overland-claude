@@ -3842,8 +3842,27 @@ export async function buildPasirRisCourse(
         probe.w = pw;
         lowBanksOff = false;
       }
+      // (Under the new heights read at a road's nearest point only, as for
+      // the caps below, but only as far as the bank stands: low down, at a
+      // ramp's foot, its edges drape on this ground and keep today's, a
+      // 4 cm overlap with the junction's paving otherwise, 1763,2136.1.)
+      // (None of it on a road or within a metre or two of its kerb: roads
+      // and junction paving drape on this ground there, and moved even a
+      // few millimetres they lay over each other, 1763,2136.1. The ground
+      // drawn there is held by the road's seal anyway.)
+      let gap = Infinity;
+      if (HEIGHTS_NEW) {
+        const near = (line: number, seg: number, u: number, d: number) => {
+          const g = d - halfNear(line, seg, u);
+          if (g < gap) gap = g;
+        };
+        rampIdx.each(x, z, 16, near);
+        flatIdx.each(x, z, Math.min(30, flatHalfMax + 3), near);
+      }
+      const clear = smoothstep(0.6, 2.6, gap);
+      let bOld = h, bNew = h;
       if (nr) rampIdx.each(x, z, 48, (line, seg, u, d) => {
-        if (HEIGHTS_NEW && coveredNext(line, seg, u, x, z, () => true)) return;
+        const cov = HEIGHTS_NEW && coveredNext(line, seg, u, x, z, () => true);
         const inner = halfNear(line, seg, u) + 1.5;
         if (d > inner + 2 + 3 * DECK_H * 2 || d > inner + 2 + relTop[line] * 3) return;
         const pts = EP[line];
@@ -3853,8 +3872,11 @@ export async function buildPasirRisCourse(
         // The road is level across its width: its height is the centre line's.
         const top = roadBase(line, sa, lerp(pts[seg][0], pts[seg + 1][0], u), lerp(pts[seg][1], pts[seg + 1][1], u)) + rel;
         if (rel <= 0.02 || top <= h0) return;
-        h = Math.max(h, lerp(h0, top, smoothstep(inner + 2 + rel * 3, inner, d)));
+        const v = lerp(h0, top, smoothstep(inner + 2 + rel * 3, inner, d));
+        if (v > bOld) bOld = v;
+        if (!cov && v > bNew) bNew = v;
       });
+      h = HEIGHTS_NEW ? lerp(bOld, bNew, clear * smoothstep(0.02, 1, bOld - h0)) : bOld;
       // ...but a bank never climbs onto a road beside it: every road keeps
       // its own level across its width, and ground can rise from its edge no
       // steeper than 1 in 2. (Where that cuts a bank short, the raised road
@@ -3866,7 +3888,7 @@ export async function buildPasirRisCourse(
       // cut it: but only as far as a bank raised the ground here. Ground no bank raised keeps today's caps to the
       // millimetre: roads drape on it, and a few millimetres moved there
       // came out as new kerb creases and overlaps, 1762.4,2138.2.)
-      const w = HEIGHTS_NEW ? smoothstep(0.02, 1, h - h0) : 0;
+      const w = HEIGHTS_NEW ? clear * smoothstep(0.02, 1, h - h0) : 0;
       // (Held 1 in 2 from the kerb, the bank stood above the seal's 1 in 1
       // where the seal's reach ended, a cliff up to 2.9 m, 2076.9,2192;
       // held further out than the seal, it came down 2 m and a ramp beside
