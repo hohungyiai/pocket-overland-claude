@@ -1008,11 +1008,11 @@ export async function buildPasirRisCourse(
   const HEIGHTS_ARG = new URLSearchParams(pageSearch()).get('heights');
   const HEIGHTS_NEW = oneLine && HEIGHTS_ARG !== 'old' && (HEIGHTS_ARG === 'new' || /(^|\/)interchanges\.json$/.test(mapUrl));
   const RG_OFF = new URLSearchParams(pageSearch()).get('rg') === 'old';
-  // (The ground's lattice. Under the new heights 2 m, not 4: the new
-  // heights stand low decks on grass banks, and drawn on a 4 m lattice
-  // a bank's top edge and its slopes came out as sharp ridges, triangles
-  // across them, -147.9,64.5 and -134.2,69.3.)
-  const STEP = HEIGHTS_NEW ? 2 : STEP_TODAY;
+  // (The ground's lattice, 4 m on every map. The ridges a bank showed on
+  // it, -147.9,64.5, were the smooth ground's own cliffs and stairs, now
+  // gone (see rawHeight and groundAt's seal); a 2 m lattice drew banks
+  // little better and the ground checks model a 4 m one.)
+  const STEP = STEP_TODAY;
   // (rgToday: heights worked out as today's map has them, 5% ramps, so
   // the solve can keep two roads that touch as they were today.)
   let rgToday = false;
@@ -3870,7 +3870,7 @@ export async function buildPasirRisCourse(
         // lower down the road it held the bank to that point's height,
         // level out to the seal's reach, a stair down the bank, -160,88.)
         if (HEIGHTS_NEW && coveredNext(line, seg, u, x, z, () => true)) return;
-        const slack = Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
+        const slack = Math.max(0, d - halfNear(line, seg, u) - (HEIGHTS_NEW && !elevated[line] ? 0.35 + STEP + 2 * UNDER : 0.6)) / 2;
         const pts = EP[line];
         const sl = Math.hypot(pts[seg + 1][0] - pts[seg][0], pts[seg + 1][1] - pts[seg][1]);
         const sa = ECUM[line][seg] + u * sl;
@@ -3905,9 +3905,15 @@ export async function buildPasirRisCourse(
       if (capMin < h) h = capMin;
       let capFlat = Infinity;
       const over = h + crease - hb;
+      // (Under the new heights from a grid square past the kerb, less the
+      // seal's depth, as groundAt's seal holds a bank: else the seal held it
+      // lower than this cap as far as the seal reaches and let go in a step.)
+      // (Never below the road's own height on the road itself: a street
+      // through a bank's reach sank with it, 1025,1964.)
+      const kerbOff = HEIGHTS_NEW ? 0.35 + STEP + 2 * UNDER : 0.6;
       if (over > 0)
-        flatIdx.each(x, z, Math.min(30, flatHalfMax + 0.6 + 2 * over + 1e-6), (line, seg, u, d) => {
-          const cap = hb + Math.max(0, d - halfNear(line, seg, u) - 0.6) / 2;
+        flatIdx.each(x, z, Math.min(30, flatHalfMax + kerbOff + 2 * over + 1e-6), (line, seg, u, d) => {
+          const cap = hb + Math.max(0, d - halfNear(line, seg, u) - kerbOff) / 2;
           if (cap < capFlat) capFlat = cap;
         });
       // (Under the new heights a bank cut short by a road beside it is
@@ -4043,7 +4049,10 @@ export async function buildPasirRisCourse(
       // the bank raised it: held down level the seal's full width and let
       // go where its reach ends, the bank stood behind it in a cliff,
       // 2076.9,2192.)
-      if (HEIGHTS_NEW && lift > 0) cap = Math.max(cap, Math.min(yr - UNDER + Math.max(0, d - half - 0.25) / 2, cap + lift));
+      // (From a grid square past the kerb: a ground point raised nearer
+      // than that would lift the drawn ground over the road's edge between
+      // it and the road's own points, TPE at 1438,678.)
+      if (HEIGHTS_NEW && lift > 0) cap = Math.max(cap, Math.min(yr - UNDER + Math.max(0, d - half - STEP) / 2, cap + lift));
       if (cap < h) h = cap;
     }
     // And under junctions, which reach past their roads at the corners.
@@ -17189,7 +17198,7 @@ export async function buildPasirRisCourse(
       gapWalls, kerbOuter, jointWalls, jointDeck, onTeeOf, isDeckSplit: (j: number) => deckSplits.has(j), needs, jCap, jCeil, deckEnd, sepA, sepB, ptA, ptB, thruJoint, relAlong, relOwn, stripShape, landOver, trims: (i: number) => [trimA(i), trimB(i)], stepAt, holdBase, ptMateA, ptMateB, roadBase, mates, jE, ELEN, tiltAt, crossDrop, LIMITS, WL, throughOf, mateOf: mate, WIDTH_RATE, runOf, runs,
       fillTop: (k: number, x: number, z: number) => fillTop(JX.shapes.length + k, x, z),
       jTop: (k: number, x: number, z: number) => jTop(k, x, z),
-      stripTop, oneLine, edges, EP, ECUM, EHALF, elevated, isDeck, embank, hasProfile, deckY, jRel, baseAt, heightAt, paths, PHALF, roads, jointsOf, drape, PCUM, pathDeck, heightSolve, relAlong0, deckLow, lvlOf, groundY, rawHeight, islandFillAt: (x: number, z: number) => islandFill(x, z) };
+      stripTop, oneLine, edges, EP, ECUM, EHALF, elevated, isDeck, embank, hasProfile, deckY, jRel, baseAt, heightAt, paths, PHALF, roads, jointsOf, drape, PCUM, pathDeck, heightSolve, relAlong0, deckLow, lvlOf, groundY, STEP, rawHeight, islandFillAt: (x: number, z: number) => islandFill(x, z) };
   return {
     // (For the test benches' view switches, benchview.ts: the dry ground's
     // height, and the materials to hide or tint. Changes nothing built.)
