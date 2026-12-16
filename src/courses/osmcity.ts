@@ -3887,7 +3887,10 @@ export async function buildPasirRisCourse(
         let yr = roadBase(line, sa, lerp(pts[seg][0], pts[seg + 1][0], u), lerp(pts[seg][1], pts[seg + 1][1], u));
         // (A road is never below its base: one whose base alone already
         // clears this point needn't work out how far above it stands.)
-        if (yr + Math.min(sOld, sNew) >= Math.min(h, w < 1 ? capOld : Infinity, w > 0 ? capNew : Infinity)) return;
+        // (Each cap against its own lowest yet: one road's low new cap
+        // must not hide another's lower old one, a spike up through the
+        // road on Bartley Road East, -2582,2144.)
+        if ((w >= 1 || yr + sOld >= Math.min(h, capOld)) && (w <= 0 || cov || yr + sNew >= Math.min(h, capNew))) return;
         const under = groundUnder;
         const rel = relAlong(line, sa);
         yr += rel;
@@ -3909,8 +3912,9 @@ export async function buildPasirRisCourse(
       // (A raised road's own cap stays sharp: along its own bank it lies
       // just under the bank's top, and rounded it pulled the top down in a
       // step at every point of the road, -160,88.)
-      const capMin = w <= 0 ? capOld : w >= 1 ? capNew : capOld === Infinity || capNew === Infinity ? Math.min(capOld, capNew) : lerp(capOld, capNew, w);
-      if (capMin < h) h = capMin;
+      // (Blended as each cap holds the ground, so one that lies above it
+      // counts as the ground itself.)
+      h = lerp(Math.min(h, capOld), Math.min(h, capNew), w);
       // (Then the roads on the ground, which lie at hb: they only matter
       // where the ground here still stands above that, and then only those
       // near enough for their 1 in 2 to come under it.)
@@ -4072,8 +4076,10 @@ export async function buildPasirRisCourse(
       // 2076.9,2192.)
       // (From a grid square past the kerb: a ground point raised nearer
       // than that would lift the drawn ground over the road's edge between
-      // it and the road's own points, TPE at 1438,678.)
-      if (HEIGHTS_NEW && lift > 0) cap = Math.max(cap, Math.min(yr - UNDER + Math.max(0, d - half - STEP) / 2, cap + lift));
+      // it and the road's own points, TPE at 1438,678: from the same
+      // offset as the new caps, where a bank too low for them to hold it
+      // fully would otherwise stand nearer, Bartley Road East -2589,2137.)
+      if (HEIGHTS_NEW && lift > 0) cap = Math.max(cap, Math.min(yr - UNDER + Math.max(0, d - half - (0.35 + STEP + 2 * UNDER)) / 2, cap + lift));
       if (cap < h) h = cap;
     }
     // And under junctions, which reach past their roads at the corners.
