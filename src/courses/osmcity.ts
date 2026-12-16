@@ -2486,6 +2486,38 @@ export async function buildPasirRisCourse(
     const j = Math.floor((z - WB.minZ) / RG);
     return i >= 0 && i < RGW && j >= 0 && j < RGH && rampNear[j * RGW + i] === 1;
   };
+  // Under the new heights, a deck that runs low over open ground (drawn
+  // as a raised road: see deckLow) stands on a grass bank, as a ramp
+  // does, not on walls. Smoothed lower than today near its end, such a
+  // stretch cut into today's hill with walls and a grey end face, 8 places
+  // on the bench (-3453,-1527; -134.2,69.3; 1031.8,1961; 2081.5,2188.1;
+  // -147.9,64.5; -3060.1,-1943.4; 1349.6,1882.4).
+  // (Worked out against the ground without these banks: lowBanksOff while
+  // deckLow reads it, so a stretch's bank never decides whether it is low.)
+  let lowBanksOff = false;
+  const lowIdx = HEIGHTS_NEW ? new SegIndex(EP, 24, false, (i) => !isDeck[i]) : null;
+  let lowNear: Uint8Array | null = null;
+  const nearLow = (x: number, z: number) => {
+    if (!lowIdx) return false;
+    if (!lowNear) {
+      const N = new Uint8Array(RGW * RGH);
+      edges.forEach((_, i) => {
+        if (!isDeck[i]) return;
+        const dy = deckY(i);
+        EP[i].forEach(([px, pz], k) => {
+          if (dy[k] - baseAt(px, pz) > LOW_SPAN + 1) return;
+          const reach = EHALF[i] + 4 + 3 * (LOW_SPAN + 1) + RG;
+          const i0 = Math.floor((px - reach - WB.minX) / RG), i1 = Math.floor((px + reach - WB.minX) / RG);
+          const j0 = Math.floor((pz - reach - WB.minZ) / RG), j1 = Math.floor((pz + reach - WB.minZ) / RG);
+          for (let jj = Math.max(0, j0); jj <= Math.min(RGH - 1, j1); jj++) for (let ii = Math.max(0, i0); ii <= Math.min(RGW - 1, i1); ii++) N[jj * RGW + ii] = 1;
+        });
+      });
+      lowNear = N;
+    }
+    const i = Math.floor((x - WB.minX) / RG);
+    const j = Math.floor((z - WB.minZ) / RG);
+    return i >= 0 && i < RGW && j >= 0 && j < RGH && lowNear[j * RGW + i] === 1;
+  };
 
   // Bridge deck heights along each deck edge (centre line), made on demand.
   const roadDeckCache = new Map<number, Float32Array>();
@@ -3669,9 +3701,28 @@ export async function buildPasirRisCourse(
     }
     // Embankments carry the roads up to the flyovers.
     // Where several meet or run side by side, the highest wins.
-    if (nearRamp(x, z)) {
+    const nr = nearRamp(x, z);
+    const nl = !lowBanksOff && nearLow(x, z);
+    if (nr || nl) {
       const h0 = h;
-      rampIdx.each(x, z, 48, (line, seg, u, d) => {
+      if (nl) {
+        lowBanksOff = true;
+        const ps = probe.s, pw = probe.w;
+        lowIdx!.each(x, z, 48, (line, seg, u, d) => {
+          const L = deckLow(line);
+          if (!L[seg] || !L[seg + 1]) return;
+          const dy = deckY(line);
+          const top = lerp(dy[seg], dy[seg + 1], u) - ROAD_LIFT - UNDER;
+          const rel = top - h0;
+          const inner = halfNear(line, seg, u) + 1.5;
+          if (rel <= 0.02 || d > inner + 2 + rel * 3) return;
+          h = Math.max(h, lerp(h0, top, smoothstep(inner + 2 + rel * 3, inner, d)));
+        });
+        probe.s = ps;
+        probe.w = pw;
+        lowBanksOff = false;
+      }
+      if (nr) rampIdx.each(x, z, 48, (line, seg, u, d) => {
         const inner = halfNear(line, seg, u) + 1.5;
         if (d > inner + 2 + 3 * DECK_H * 2 || d > inner + 2 + relTop[line] * 3) return;
         const pts = EP[line];
@@ -7769,8 +7820,19 @@ export async function buildPasirRisCourse(
   const LOW_DECK = 1.5;
   const deckLowOf = new Map<number, Uint8Array>();
   const deckLow = (i: number) => {
-    let L = deckLowOf.get(i);
+    const L = deckLowOf.get(i);
     if (L) return L;
+    // (Read off the ground without the low decks' own banks: see lowIdx.)
+    const was = lowBanksOff;
+    lowBanksOff = true;
+    try {
+      return deckLowRaw(i);
+    } finally {
+      lowBanksOff = was;
+    }
+  };
+  const deckLowRaw = (i: number) => {
+    let L: Uint8Array;
     const P = EP[i], dy = deckY(i);
     // (With the new heights, a deck lower than LOW_SPAN over dry ground,
     // with no road under it, is drawn as a raised road too, walls down to
