@@ -3863,21 +3863,31 @@ export async function buildPasirRisCourse(
       // steeper than 1 in 2. (Where that cuts a bank short, the raised road
       // gets a retaining wall.)
       // (A raised road first: its own height, measured from its base.)
-      let capMin = Infinity;
-      const crease = HEIGHTS_NEW && h > h0 + 0.02 ? CREASE : 0;
+      // (Under the new heights the caps below hold a bank from a grid
+      // square past the kerb, read at a road's nearest point only, and
+      // rounded where they cut it: but only as far as a bank raised the
+      // ground here. Ground no bank raised keeps today's caps to the
+      // millimetre: roads drape on it, and a few millimetres moved there
+      // came out as new kerb creases and overlaps, 1762.4,2138.2.)
+      const w = HEIGHTS_NEW ? smoothstep(0.02, 1, h - h0) : 0;
+      const kerbNew = 0.35 + STEP + 2 * UNDER;
+      let capOld = Infinity, capNew = Infinity;
       rampIdx.each(x, z, 30, (line, seg, u, d) => {
         // (Square to its pieces only, as for the banks: read about a point
         // lower down the road it held the bank to that point's height,
         // level out to the seal's reach, a stair down the bank, -160,88.)
-        if (HEIGHTS_NEW && coveredNext(line, seg, u, x, z, () => true)) return;
-        const slack = Math.max(0, d - halfNear(line, seg, u) - (HEIGHTS_NEW && !elevated[line] ? 0.35 + STEP + 2 * UNDER : 0.6)) / 2;
+        const cov = w > 0 && coveredNext(line, seg, u, x, z, () => true);
+        if (cov && w >= 1) return;
+        const half = halfNear(line, seg, u);
+        const sOld = Math.max(0, d - half - 0.6) / 2;
+        const sNew = elevated[line] ? sOld : Math.max(0, d - half - kerbNew) / 2;
         const pts = EP[line];
         const sl = Math.hypot(pts[seg + 1][0] - pts[seg][0], pts[seg + 1][1] - pts[seg][1]);
         const sa = ECUM[line][seg] + u * sl;
         let yr = roadBase(line, sa, lerp(pts[seg][0], pts[seg + 1][0], u), lerp(pts[seg][1], pts[seg + 1][1], u));
         // (A road is never below its base: one whose base alone already
         // clears this point needn't work out how far above it stands.)
-        if (yr + slack >= Math.min(h, capMin)) return;
+        if (yr + Math.min(sOld, sNew) >= Math.min(h, w < 1 ? capOld : Infinity, w > 0 ? capNew : Infinity)) return;
         const under = groundUnder;
         const rel = relAlong(line, sa);
         yr += rel;
@@ -3893,35 +3903,46 @@ export async function buildPasirRisCourse(
         // the centimetre.)
         const tl = oneLine && rel < 1 ? tiltAt(line, sa) : 0;
         if (tl > 0) yr += tl * Math.max(0, hb - under - rel);
-        const cap = yr + slack;
-        if (cap < capMin) capMin = cap;
+        if (yr + sOld < capOld) capOld = yr + sOld;
+        if (!cov && yr + sNew < capNew) capNew = yr + sNew;
       });
-      // (Then the roads on the ground, which lie at hb: they only matter
-      // where the ground here still stands above that, and then only those
-      // near enough for their 1 in 2 to come under it.)
       // (A raised road's own cap stays sharp: along its own bank it lies
       // just under the bank's top, and rounded it pulled the top down in a
       // step at every point of the road, -160,88.)
+      const capMin = w <= 0 ? capOld : w >= 1 ? capNew : capOld === Infinity || capNew === Infinity ? Math.min(capOld, capNew) : lerp(capOld, capNew, w);
       if (capMin < h) h = capMin;
-      let capFlat = Infinity;
+      // (Then the roads on the ground, which lie at hb: they only matter
+      // where the ground here still stands above that, and then only those
+      // near enough for their 1 in 2 to come under it.)
+      const crease = CREASE * w;
+      let fOld = Infinity, fNew = Infinity;
       const over = h + crease - hb;
       // (Under the new heights from a grid square past the kerb, less the
       // seal's depth, as groundAt's seal holds a bank: else the seal held it
       // lower than this cap as far as the seal reaches and let go in a step.)
       // (Never below the road's own height on the road itself: a street
       // through a bank's reach sank with it, 1025,1964.)
-      const kerbOff = HEIGHTS_NEW ? 0.35 + STEP + 2 * UNDER : 0.6;
+      const kerbOff = w > 0 ? kerbNew : 0.6;
       if (over > 0)
         flatIdx.each(x, z, Math.min(30, flatHalfMax + kerbOff + 2 * over + 1e-6), (line, seg, u, d) => {
-          const cap = hb + Math.max(0, d - halfNear(line, seg, u) - kerbOff) / 2;
-          if (cap < capFlat) capFlat = cap;
+          const half = halfNear(line, seg, u);
+          const a = hb + Math.max(0, d - half - 0.6) / 2;
+          if (a < fOld) fOld = a;
+          if (w > 0) {
+            const b = hb + Math.max(0, d - half - kerbNew) / 2;
+            if (b < fNew) fNew = b;
+          }
         });
+      const capFlat = w <= 0 ? fOld : fOld === Infinity ? fOld : lerp(fOld, fNew, w);
       // (Under the new heights a bank cut short by a road beside it is
-      // rounded into that road's 1 in 2, not creased: drawn on the 2 m grid
-      // a crease comes out as a saw-tooth, 2081,2188. Never above either,
-      // and never below the ground as it would have been without the bank.)
-      if (crease > 0) {
-        if (capFlat < h + crease) h = Math.max(Math.min(h0, capFlat), softMin(h, capFlat, crease));
+      // rounded into that road's 1 in 2, not creased: drawn on the grid a
+      // crease comes out as a saw-tooth, 2081,2188. Never above either,
+      // never below the ground as it would have been without the bank, and
+      // never rounded down past the road's own height: the rounding is no
+      // deeper than the cap stands above it.)
+      const k = Math.min(crease, 2 * Math.max(0, capFlat - hb));
+      if (k > 1e-6) {
+        if (capFlat < h + k) h = Math.max(Math.min(h0, capFlat), softMin(h, capFlat, k));
       } else if (capFlat < h) h = capFlat;
       lift = Math.max(0, h - h0);
     }
