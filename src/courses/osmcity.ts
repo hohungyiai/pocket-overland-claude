@@ -6909,13 +6909,7 @@ export async function buildPasirRisCourse(
               const o = jDegree[j] === 2 ? jE[j].find((i) => i !== line) : undefined;
               return o !== undefined && hasProfile[o];
             };
-            // (But where the stretch ends with the road running on, the
-            // next piece its own, the end stands full, as today: the road's
-            // kerb runs on from it. Brought down to the ground there, the
-            // wall's last piece left the road's edge open over the bank under
-            // it, a pale wedge with a dark slit under the kerb on slip 208,
-            // 1780.6,2120.5.)
-            const wallEnd = (kk: number, q: number) => (q < 0 || q >= P.length - 1 ? (carriesOn(q < 0 ? 0 : 1) ? Infinity : -dr[kk - lo]) : q < lo || q >= hi ? Infinity : Math.max(drx(q), drx(q + 1)) > WALL_FROM ? Infinity : -dr[kk - lo]);
+            const wallEnd = (kk: number, q: number) => (q < 0 || q >= P.length - 1 ? (carriesOn(q < 0 ? 0 : 1) ? Infinity : -dr[kk - lo]) : Math.max(drx(q), drx(q + 1)) > WALL_FROM ? Infinity : -dr[kk - lo]);
             band(deck, P, cum, lo, hi, off, y, (kk) => Math.max(0, dr[kk - lo], dg[kk - lo]) + 0.3, (kk) => wallTop(dr[kk - lo]), (kk) => raised(kk) && Math.max(dr[kk - lo], dr[kk + 1 - lo]) > WALL_FROM && !coveredBy(line, ...besideMid(line, kk, off(kk) + sgn * 0.3), y(kk), true) && !inJoint(...besideMid(line, kk, off(kk) + sgn * 0.3), y(kk)) && !(oneLine && (endOff(kk) || endOff(kk + 1))) && !inGore(...besideMid(line, kk, off(kk))) && !inGore(...besideMid(line, kk, off(kk) - sgn * 0.3)) && !inNose(...besideMid(line, kk, off(kk))) && !inNose(...besideMid(line, kk, off(kk) - sgn * 0.3)) && !onTeeOf(line, ...besideMid(line, kk, off(kk) + sgn * 0.45)) && !wallOnPaving(kk), ext(sgn), wallEnd, oneLine ? openBeside : undefined, sec, HEIGHTS_NEW);
             band(deck, P, cum, lo, hi, off, y, 0, (kk) => parapetTop(dp[kk - lo]), (kk) => raised(kk) && Math.max(dr[kk - lo], dr[kk + 1 - lo]) > PARAPET_FROM && !(oneLine && (endOff(kk) || endOff(kk + 1))) && parapetClear(line, kk, off(kk)) && !wallOnPaving(kk), ext(sgn), undefined, oneLine ? openBeside : undefined, sec);
           }
@@ -12550,13 +12544,32 @@ export async function buildPasirRisCourse(
           for (const i of grid.get(gx * 65536 + gz) ?? []) {
             if (seen.has(i)) continue;
             seen.add(i);
-            const [sx0, sz0, sx1, sz1, lo, hi] = sheets[i];
+            const [sx0, sz0, sx1, sz1, lo, hi, , , A, B] = sheets[i];
             if (Math.abs((sx0 - x0) * -uz + (sz0 - z0) * ux) > near || Math.abs((sx1 - x0) * -uz + (sz1 - z0) * ux) > near) continue;
             const t0 = ((sx0 - x0) * ux + (sz0 - z0) * uz) / L, t1 = ((sx1 - x0) * ux + (sz1 - z0) * uz) / L;
-            const ta = Math.min(t0, t1), tb = Math.max(t0, t1);
+            let ta = Math.min(t0, t1), tb = Math.max(t0, t1);
             if (tb < 0 || ta > 1) continue;
             const yr = yr0 + (yr1 - yr0) * Math.max(0, Math.min(1, (ta + tb) / 2));
             if (hi < yr + up || lo > yr + foot) continue;
+            // (Under the new heights, a wall whose top comes down along it,
+            // its end out of the ground, covers only as far as its top still
+            // reaches the kerb: taken whole, the kerb over the wall's tapered
+            // last piece was left with no side, open over the bank under the
+            // road, a pale wedge and a slit under it, 1780.6,2120.5.)
+            if (HEIGHTS_NEW && A !== undefined && Math.abs(A - B) > 0.05 && Math.abs(t1 - t0) > 1e-6) {
+              const yAt = (t: number) => yr0 + (yr1 - yr0) * Math.max(0, Math.min(1, t));
+              const f = (sv: number) => A + (B - A) * sv - yAt(t0 + (t1 - t0) * sv) - up;
+              const f0 = f(0), f1 = f(1);
+              if (f0 < 0 && f1 < 0) continue;
+              // (Short of the crossing by 10 cm, so the kerb's side starts
+              // behind the wall's top and no slit stands between them.)
+              const sl = 0.1 / (Math.abs(t1 - t0) * L);
+              let s0 = 0, s1 = 1;
+              if (f0 < 0) s0 = Math.min(1, f0 / (f0 - f1) + sl);
+              else if (f1 < 0) s1 = Math.max(0, f0 / (f0 - f1) - sl);
+              const ua = t0 + (t1 - t0) * s0, ub = t0 + (t1 - t0) * s1;
+              (ta = Math.min(ua, ub)), (tb = Math.max(ua, ub));
+            }
             iv.push([ta, tb]);
           }
       iv.sort((p, q) => p[0] - q[0]);
@@ -12828,7 +12841,12 @@ export async function buildPasirRisCourse(
           // expressway, its kerb 9 cm from the expressway's, at 1339.2,575.5,
           // where no lawn was laid.)
           const v = kerb.pos.length / 3, sd = Math.hypot(ax - x0, az - z0);
-          const ix0 = ax + nx * inset, iz0 = az + nz * inset, ix1 = bx + nx * inset, iz1 = bz + nz * inset;
+          // (Set back, run on 3 cm past the gap's ends under the new
+          // heights, behind the kerb's side beside it: ending flush, a slit
+          // 1.7 cm wide stood open between the two, 1780.65,2120.51.)
+          const ex = HEIGHTS_NEW && inset ? 0.03 / (Math.hypot(bx - ax, bz - az) || 1) : 0;
+          const e0 = q === 0 ? ex : 0, e1 = q === m - 1 ? ex : 0;
+          const ix0 = ax - (bx - ax) * e0 + nx * inset, iz0 = az - (bz - az) * e0 + nz * inset, ix1 = bx + (bx - ax) * e1 + nx * inset, iz1 = bz + (bz - az) * e1 + nz * inset;
           kerb.pos.push(ix0, Math.min(fa, ya - top), iz0, ix0, ya - top, iz0, ix1, Math.min(fb, yb - top), iz1, ix1, yb - top, iz1);
           kerb.uv.push(sd, 0, sd, 0.2, sd + Math.hypot(bx - ax, bz - az), 0, sd + Math.hypot(bx - ax, bz - az), 0.2);
           if ((az - bz) * nx + (bx - ax) * nz > 0) kerb.idx.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
