@@ -3910,6 +3910,11 @@ export async function buildPasirRisCourse(
       // seal, it climbed into the TPE nose's grass, 1361,596. So level to
       // the seal's 1 in 1 and up it, until it meets today's 1 in 2.)
       const kerbNew = 0.35 + SEAL + UNDER;
+      // (Its foot rounded over one grid step, 1 in 1 after that: creased,
+      // the grass sheet rounded the foot on its own and stood up to 0.5 m
+      // over the coarse ground under a deck where it stopped, a dark line
+      // up the bank beside the pier, -136.5,61.)
+      const hinge = (t: number) => (t <= 0 ? 0 : t < STEP ? (t * t) / (2 * STEP) : t - STEP / 2);
       let capOld = Infinity, capNew = Infinity;
       rampIdx.each(x, z, 30, (line, seg, u, d) => {
         // (Square to its pieces only, as for the banks: read about a point
@@ -3918,7 +3923,7 @@ export async function buildPasirRisCourse(
         const half = halfNear(line, seg, u);
         const cw = w > 0 && lw > 0 && coveredNext(line, seg, u, x, z, () => true) ? lw : 0;
         const sOld = Math.max(0, d - half - 0.6) / 2;
-        const sNew = elevated[line] ? sOld : Math.min(sOld, Math.max(0, d - half - kerbNew));
+        const sNew = elevated[line] ? sOld : Math.min(sOld, hinge(d - half - kerbNew));
         const pts = EP[line];
         const sl = Math.hypot(pts[seg + 1][0] - pts[seg][0], pts[seg + 1][1] - pts[seg][1]);
         const sa = ECUM[line][seg] + u * sl;
@@ -3962,12 +3967,12 @@ export async function buildPasirRisCourse(
       // (Under the new heights as the seal holds it, then 1 in 1 back up to
       // today's 1 in 2, as for a raised road above.)
       if (over > 0)
-        flatIdx.each(x, z, Math.min(30, Math.max(flatHalfMax + 0.6 + 2 * over, w > 0 ? flatHalfMax + kerbNew + over : 0) + 1e-6), (line, seg, u, d) => {
+        flatIdx.each(x, z, Math.min(30, Math.max(flatHalfMax + 0.6 + 2 * over, w > 0 ? flatHalfMax + kerbNew + STEP / 2 + over : 0) + 1e-6), (line, seg, u, d) => {
           const half = halfNear(line, seg, u);
           const a = hb + Math.max(0, d - half - 0.6) / 2;
           if (a < fOld) fOld = a;
           if (w > 0) {
-            const b = Math.min(a, hb + Math.max(0, d - half - kerbNew));
+            const b = Math.min(a, hb + hinge(d - half - kerbNew));
             if (b < fNew) fNew = b;
           }
         });
