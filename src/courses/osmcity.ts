@@ -2495,12 +2495,20 @@ export async function buildPasirRisCourse(
   // (Worked out against the ground without these banks: lowBanksOff while
   // deckLow reads it, so a stretch's bank never decides whether it is low.)
   let lowBanksOff = false;
+  /** (Set once deckLow is ready, after the roads are built: until then the ground is today's, as the heights read it.) */
+  let lowBanksReady = false;
   const lowIdx = HEIGHTS_NEW ? new SegIndex(EP, 24, false, (i) => !isDeck[i]) : null;
   let lowNear: Uint8Array | null = null;
+  /** How far under a deck's road the spill slope under its end stays: the deck's depth, 1.2 m, and as much again clear of it. */
+  const SPILL_UNDER = 2.4;
   const nearLow = (x: number, z: number) => {
     if (!lowIdx) return false;
     if (!lowNear) {
       const N = new Uint8Array(RGW * RGH);
+      // (Empty while it is made: a deck's heights may read the ground.)
+      lowNear = N;
+      const was = lowBanksOff;
+      lowBanksOff = true;
       edges.forEach((_, i) => {
         if (!isDeck[i]) return;
         const dy = deckY(i);
@@ -2512,7 +2520,7 @@ export async function buildPasirRisCourse(
           for (let jj = Math.max(0, j0); jj <= Math.min(RGH - 1, j1); jj++) for (let ii = Math.max(0, i0); ii <= Math.min(RGW - 1, i1); ii++) N[jj * RGW + ii] = 1;
         });
       });
-      lowNear = N;
+      lowBanksOff = was;
     }
     const i = Math.floor((x - WB.minX) / RG);
     const j = Math.floor((z - WB.minZ) / RG);
@@ -3702,7 +3710,7 @@ export async function buildPasirRisCourse(
     // Embankments carry the roads up to the flyovers.
     // Where several meet or run side by side, the highest wins.
     const nr = nearRamp(x, z);
-    const nl = !lowBanksOff && nearLow(x, z);
+    const nl = lowBanksReady && !lowBanksOff && nearLow(x, z);
     if (nr || nl) {
       const h0 = h;
       if (nl) {
@@ -3718,6 +3726,21 @@ export async function buildPasirRisCourse(
           if (rel <= 0.02 || d > inner + 2 + rel * 3) return;
           h = Math.max(h, lerp(h0, top, smoothstep(inner + 2 + rel * 3, inner, d)));
         });
+        // (Past the stretch's end its bank runs on under the deck as a
+        // slope, kept SPILL_UNDER under the deck's road, a beam's depth and
+        // a beam's depth again clear of its underside, and never lower than
+        // the ground was: so a deck's end sits on the grass, the end face
+        // only what still shows above it.)
+        if (h > h0)
+          lowIdx!.each(x, z, 30, (line, seg, u, d) => {
+            const L = deckLow(line);
+            if (L[seg] && L[seg + 1]) return;
+            const half = halfNear(line, seg, u);
+            if (d > half + 2 + 30) return;
+            const dy = deckY(line);
+            const cap = lerp(dy[seg], dy[seg + 1], u) - SPILL_UNDER + Math.max(0, d - half - 0.5) / 2;
+            if (cap < h) h = Math.max(h0, cap);
+          });
         probe.s = ps;
         probe.w = pw;
         lowBanksOff = false;
@@ -7893,6 +7916,8 @@ export async function buildPasirRisCourse(
     deckLowOf.set(i, L);
     return L;
   };
+  lowBanksReady = true;
+
   /** The level piece seg of road i is traced in: -1 the ground, else its flyover. */
   const lvlOf = (i: number, seg: number) => {
     if (deckGrp[i] < 0) return -1;
