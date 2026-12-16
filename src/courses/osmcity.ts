@@ -3851,12 +3851,18 @@ export async function buildPasirRisCourse(
       // few millimetres they lay over each other, 1763,2136.1. The ground
       // drawn there is held by the road's seal anyway.)
       let gap = Infinity;
+      // (Only roads that lie on the ground: not a ramp where it is up off
+      // it, whose own bank this mostly is.)
       if (HEIGHTS_NEW) {
         const near = (line: number, seg: number, u: number, d: number) => {
           const g = d - halfNear(line, seg, u);
           if (g < gap) gap = g;
         };
-        rampIdx.each(x, z, 16, near);
+        rampIdx.each(x, z, 16, (line, seg, u, d) => {
+          if (d - halfNear(line, seg, u) >= gap) return;
+          const sa = lerp(ECUM[line][seg], ECUM[line][seg + 1], Math.min(1, Math.max(0, u)));
+          if (tiltAt(line, sa) > 0) near(line, seg, u, d);
+        });
         flatIdx.each(x, z, Math.min(30, flatHalfMax + 3), near);
       }
       const clear = smoothstep(0.6, 2.6, gap);
