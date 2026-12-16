@@ -50,7 +50,7 @@ const caseOf = (x, z) => arg('course', 'interchanges') !== 'interchanges' ? 'out
     p.setDefaultTimeout(1200000);
     p.on('pageerror', (e) => console.log('page error:', e.message));
     const COURSE = arg('course', 'interchanges');
-    await p.goto(`http://localhost:${PORT}/?course=${COURSE}&debug`);
+    await p.goto(`http://localhost:${PORT}/?course=${COURSE}&debug${arg("params", "") ? "&" + arg("params", "") : ""}`);
     await p.waitForFunction(() => window.game && globalThis.__osm, null, { timeout: 300000 });
     // (The bench's boxes, so a road running off them is not counted as missing.)
     if (COURSE === 'interchanges') await p.evaluate((B) => (window.__benchBoxes = B), CASES.map((c) => ({ x: c.x, z: c.z, r: c.r })));
