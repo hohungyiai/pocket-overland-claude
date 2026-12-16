@@ -12586,9 +12586,13 @@ export async function buildPasirRisCourse(
     // split's through road hands on to its branch, nobody draws it.)
     // (ownTop: the top of the owner's wall, where owned found one.)
     let ownTop = NaN;
+    // (ownNear: no owner found, but a road beside may still draw its wall
+    // along the kerb, its piece walled at an end: see the kerb's side.)
+    let ownNear = false;
     const owned = (x: number, z: number, y: number, nx: number, nz: number, walled = false) => {
       let hit = false;
       ownTop = NaN;
+      ownNear = false;
       // (Its wall's end is cut back to where a circle the size of a nose's
       // round, just past the road's edge, lies clear of all other paving:
       // see openBesideOf. So a road owns the edge only where that holds.)
@@ -12620,7 +12624,17 @@ export async function buildPasirRisCourse(
         const at = ECUM[i][seg] + uc * (ECUM[i][seg + 1] - ECUM[i][seg]);
         if (at < (JX.trimA[i] || 0) - 0.05 || at > ELEN[i] - (JX.trimB[i] || 0) + 0.05) return;
         if (Math.abs((hasProfile[i] ? deckAtHit(i, seg, uc) : heightAt(x, z)) + ROAD_LIFT - y) > 0.5) return;
-        if (walled && y - Math.min(heightAt(x + nx * 0.6, z + nz * 0.6), heightAt(x + nx * 1.6, z + nz * 1.6)) < WALL_FROM + 0.05) return;
+        if (walled && y - Math.min(heightAt(x + nx * 0.6, z + nz * 0.6), heightAt(x + nx * 1.6, z + nz * 1.6)) < WALL_FROM + 0.05) {
+          // (Under the new heights, the drop as the road's own wall asks it,
+          // at the piece's ends: where that is walled, the wall may stand
+          // here though the drop under the kerb is too small: see ownNear.)
+          if (HEIGHTS_NEW && !ownNear) {
+            const dropAt = (px: number, pz: number) => y - Math.min(heightAt(px + nx * 0.6, pz + nz * 0.6), heightAt(px + nx * 1.6, pz + nz * 1.6));
+            const ox = x - (a[0] + dx * uc), oz = z - (a[1] + dz * uc);
+            ownNear = Math.max(dropAt(a[0] + ox, a[1] + oz), dropAt(b[0] + ox, b[1] + oz)) >= WALL_FROM + 0.05;
+          }
+          return;
+        }
         const clear = (px: number, pz: number) => wallClear(i, px, pz, y);
         let ok = clear(cx, cz);
         for (let q = 0; q < 8 && ok; q++) ok = clear(cx + Math.cos((q * Math.PI) / 4) * R, cz + Math.sin((q * Math.PI) / 4) * R);
@@ -13086,6 +13100,13 @@ export async function buildPasirRisCourse(
             const t = ownTop;
             if (!(t === t) || Math.max(ya, yb) - t < 0.02) continue;
             (fa = Math.max(fa, t - 0.05)), (fb = Math.max(fb, t - 0.05)), (inset = -0.017);
+          } else if (ownNear) {
+            // (Where that road's wall may stand, set back behind it, drawn
+            // whole: where a bank's foot raised the grass under the kerb, its
+            // side lay 8 mm in front of the TPE's wall, the two flickering,
+            // 1531.5,797.7; shortened to the wall's top, it opened slits
+            // where the wall did not stand, 1799.4,2011.9.)
+            inset = -0.017;
           }
           // (A deck's kerb, the ground well down under the road itself: as
           // deep as its edge beam, not to the ground. Down to the ground, a
