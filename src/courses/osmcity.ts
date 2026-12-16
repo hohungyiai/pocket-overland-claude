@@ -2540,8 +2540,6 @@ export async function buildPasirRisCourse(
     const t = ((x - P[a][0]) * vx + (z - P[a][1]) * vz) / (vx * vx + vz * vz || 1);
     return back ? t < 1 : t > 0;
   };
-  /** How far rawHeight's last answer stood above the ground without its banks (for groundAt's seal). */
-  let rawLift = 0;
   const bankOf = new Map<number, { b: number; key: number; top: number; rel: number; g: number; cx: number; cz: number }>();
   const nearLow = (x: number, z: number) => {
     if (!lowIdx) return false;
@@ -3751,7 +3749,6 @@ export async function buildPasirRisCourse(
     }
     // Embankments carry the roads up to the flyovers.
     // Where several meet or run side by side, the highest wins.
-    let lift = 0;
     const nr = nearRamp(x, z);
     const nl = lowBanksReady && !lowBanksOff && nearLow(x, z);
     if (nr || nl) {
@@ -3863,14 +3860,20 @@ export async function buildPasirRisCourse(
       // steeper than 1 in 2. (Where that cuts a bank short, the raised road
       // gets a retaining wall.)
       // (A raised road first: its own height, measured from its base.)
-      // (Under the new heights the caps below hold a bank from a grid
-      // square past the kerb, read at a road's nearest point only, and
-      // rounded where they cut it: but only as far as a bank raised the
-      // ground here. Ground no bank raised keeps today's caps to the
+      // (Under the new heights the caps below hold a bank beside a road on
+      // the ground as that road's seal does, level out to the seal and then
+      // 1 in 1, read at a road's nearest point only, and rounded where they
+      // cut it: but only as far as a bank raised the ground here. Ground no bank raised keeps today's caps to the
       // millimetre: roads drape on it, and a few millimetres moved there
       // came out as new kerb creases and overlaps, 1762.4,2138.2.)
       const w = HEIGHTS_NEW ? smoothstep(0.02, 1, h - h0) : 0;
-      const kerbNew = 0.35 + STEP + 2 * UNDER;
+      // (Held 1 in 2 from the kerb, the bank stood above the seal's 1 in 1
+      // where the seal's reach ended, a cliff up to 2.9 m, 2076.9,2192;
+      // held further out than the seal, it came down 2 m and a ramp beside
+      // a road below stood on a wall, 1817.2,1984.2; let up nearer than the
+      // seal, it climbed into the TPE nose's grass, 1361,596. So level to
+      // the seal's 1 in 1 and up it, until it meets today's 1 in 2.)
+      const kerbNew = 0.35 + SEAL + UNDER;
       let capOld = Infinity, capNew = Infinity;
       rampIdx.each(x, z, 30, (line, seg, u, d) => {
         // (Square to its pieces only, as for the banks: read about a point
@@ -3880,10 +3883,6 @@ export async function buildPasirRisCourse(
         if (cov && w >= 1) return;
         const half = halfNear(line, seg, u);
         const sOld = Math.max(0, d - half - 0.6) / 2;
-        // (Level for a grid square past the kerb, then up at 1 in 1 until
-        // it meets today's 1 in 2: held 1 in 2 from there all the way, a
-        // bank between a ramp and a road below it came down 2 m and the
-        // ramp stood on a wall instead, 1817.2,1984.2.)
         const sNew = elevated[line] ? sOld : Math.min(sOld, Math.max(0, d - half - kerbNew));
         const pts = EP[line];
         const sl = Math.hypot(pts[seg + 1][0] - pts[seg][0], pts[seg + 1][1] - pts[seg][1]);
@@ -3925,14 +3924,10 @@ export async function buildPasirRisCourse(
       const crease = CREASE * w;
       let fOld = Infinity, fNew = Infinity;
       const over = h + crease - hb;
-      // (Under the new heights level for a grid square past the kerb, less
-      // the seal's depth, as groundAt's seal holds a bank, then 1 in 1 back
-      // up to today's 1 in 2: else the seal held it lower than this cap as
-      // far as the seal reaches and let go in a step.)
-      // (Never below the road's own height on the road itself: a street
-      // through a bank's reach sank with it, 1025,1964.)
+      // (Under the new heights as the seal holds it, then 1 in 1 back up to
+      // today's 1 in 2, as for a raised road above.)
       if (over > 0)
-        flatIdx.each(x, z, Math.min(30, flatHalfMax + 0.6 + 2 * over + 1e-6), (line, seg, u, d) => {
+        flatIdx.each(x, z, Math.min(30, Math.max(flatHalfMax + 0.6 + 2 * over, w > 0 ? flatHalfMax + kerbNew + over : 0) + 1e-6), (line, seg, u, d) => {
           const half = halfNear(line, seg, u);
           const a = hb + Math.max(0, d - half - 0.6) / 2;
           if (a < fOld) fOld = a;
@@ -3952,9 +3947,7 @@ export async function buildPasirRisCourse(
       if (k > 1e-6) {
         if (capFlat < h + k) h = Math.max(Math.min(h0, capFlat), softMin(h, capFlat, k));
       } else if (capFlat < h) h = capFlat;
-      lift = Math.max(0, h - h0);
     }
-    rawLift = lift;
     if (s > BEACH) {
       const o = openness(x, z);
       if (o > 0) h += 0.7 * o * Math.max(0, fbm(x / 50, z / 50, SEED + 9) + 0.25);
@@ -3989,7 +3982,6 @@ export async function buildPasirRisCourse(
   }
   function groundAt(x: number, z: number): number {
     let h = rawHeight(x, z);
-    const lift = rawLift;
     if (!(cell(x, z) & NEAR_ROAD)) return h;
     const ps = probe.s;
     const pw = probe.w;
@@ -4072,19 +4064,7 @@ export async function buildPasirRisCourse(
           yr = Math.min(yr, lerp(ya, yb, (o / (h0 || 1) + 1) / 2));
         }
       }
-      let cap = yr - UNDER + Math.max(0, d - half - SEAL);
-      // (Under the new heights, ground a bank raised is held only as the
-      // bank's own caps hold it, 1 in 2 from the kerb, and no higher than
-      // the bank raised it: held down level the seal's full width and let
-      // go where its reach ends, the bank stood behind it in a cliff,
-      // 2076.9,2192.)
-      // (From a grid square past the kerb: a ground point raised nearer
-      // than that would lift the drawn ground over the road's edge between
-      // it and the road's own points, TPE at 1438,678: from the same
-      // offset as the new caps, where a bank too low for them to hold it
-      // fully would otherwise stand nearer, Bartley Road East -2589,2137.)
-      // (Level for that grid square, then 1 in 1 as the caps have it.)
-      if (HEIGHTS_NEW && lift > 0) cap = Math.max(cap, Math.min(yr - UNDER + Math.max(0, d - half - (STEP + 2 * UNDER)), cap + lift));
+      const cap = yr - UNDER + Math.max(0, d - half - SEAL);
       if (cap < h) h = cap;
     }
     // And under junctions, which reach past their roads at the corners.
