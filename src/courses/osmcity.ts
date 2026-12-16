@@ -3007,6 +3007,48 @@ export async function buildPasirRisCourse(
           }
         }
       }
+      // (Under the new heights, its corners eased to no steeper than 1 in 3
+      // between neighbours, the roads' mouths held as they are. Read
+      // straight off the blend of its mouths, a square's corner by the nose
+      // where slip road 27 meets road 373 0.7 m higher took slip 27's
+      // height 0.3 m from the outline's, a crease at 45 degrees: a dark
+      // line across the paving and the ground showing between it and the
+      // kerb, 1768.1,2113.6.)
+      if (HEIGHTS_NEW && !(JPOLY[id] as { closed?: boolean }).closed) {
+        const ms = JPOLY[id].mouths;
+        const key = (p: XZ) => `${Math.round(p[0] * 1000)},${Math.round(p[1] * 1000)}`;
+        const grp = new Map<string, number[]>();
+        P.forEach((p, v) => (grp.get(key(p)) ?? grp.set(key(p), []).get(key(p))!).push(v));
+        const G = [...grp.values()];
+        const gOf = new Map<number, number>();
+        G.forEach((vs, g) => vs.forEach((v) => gOf.set(v, g)));
+        const fixed = G.map((vs) => ms.some((m) => segD(P[vs[0]][0], P[vs[0]][1], m.left, m.right) < 0.05));
+        const nb = G.map(() => new Set<number>());
+        for (let t = 0; t < T.length; t += 3)
+          for (let e = 0; e < 3; e++) {
+            const a = gOf.get(T[t + e])!, b = gOf.get(T[t + ((e + 1) % 3)])!;
+            if (a !== b) (nb[a].add(b), nb[b].add(a));
+          }
+        const H = G.map((vs) => Y[vs[0]]);
+        const SL = 1 / 3;
+        for (let it = 0; it < 30; it++) {
+          let moved = false;
+          for (let g = 0; g < G.length; g++) {
+            if (fixed[g]) continue;
+            let lo = -Infinity, hi = Infinity;
+            const [x, z] = P[G[g][0]];
+            for (const n of nb[g]) {
+              const d = Math.hypot(P[G[n][0]][0] - x, P[G[n][0]][1] - z) * SL;
+              lo = Math.max(lo, H[n] - d);
+              hi = Math.min(hi, H[n] + d);
+            }
+            const h = lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, H[g]));
+            if (Math.abs(h - H[g]) > 1e-4) ((H[g] = h), (moved = true));
+          }
+          if (!moved) break;
+        }
+        G.forEach((vs, g) => vs.forEach((v) => (Y[v] = H[g])));
+      }
       const cells = new Map<number, number[]>();
       for (let t = 0; t < T.length; t += 3) {
         const ps = [P[T[t]], P[T[t + 1]], P[T[t + 2]]];
@@ -6867,7 +6909,13 @@ export async function buildPasirRisCourse(
               const o = jDegree[j] === 2 ? jE[j].find((i) => i !== line) : undefined;
               return o !== undefined && hasProfile[o];
             };
-            const wallEnd = (kk: number, q: number) => (q < 0 || q >= P.length - 1 ? (carriesOn(q < 0 ? 0 : 1) ? Infinity : -dr[kk - lo]) : Math.max(drx(q), drx(q + 1)) > WALL_FROM ? Infinity : -dr[kk - lo]);
+            // (But where the stretch ends with the road running on, the
+            // next piece its own, the end stands full, as today: the road's
+            // kerb runs on from it. Brought down to the ground there, the
+            // wall's last piece left the road's edge open over the bank under
+            // it, a pale wedge with a dark slit under the kerb on slip 208,
+            // 1780.6,2120.5.)
+            const wallEnd = (kk: number, q: number) => (q < 0 || q >= P.length - 1 ? (carriesOn(q < 0 ? 0 : 1) ? Infinity : -dr[kk - lo]) : q < lo || q >= hi ? Infinity : Math.max(drx(q), drx(q + 1)) > WALL_FROM ? Infinity : -dr[kk - lo]);
             band(deck, P, cum, lo, hi, off, y, (kk) => Math.max(0, dr[kk - lo], dg[kk - lo]) + 0.3, (kk) => wallTop(dr[kk - lo]), (kk) => raised(kk) && Math.max(dr[kk - lo], dr[kk + 1 - lo]) > WALL_FROM && !coveredBy(line, ...besideMid(line, kk, off(kk) + sgn * 0.3), y(kk), true) && !inJoint(...besideMid(line, kk, off(kk) + sgn * 0.3), y(kk)) && !(oneLine && (endOff(kk) || endOff(kk + 1))) && !inGore(...besideMid(line, kk, off(kk))) && !inGore(...besideMid(line, kk, off(kk) - sgn * 0.3)) && !inNose(...besideMid(line, kk, off(kk))) && !inNose(...besideMid(line, kk, off(kk) - sgn * 0.3)) && !onTeeOf(line, ...besideMid(line, kk, off(kk) + sgn * 0.45)) && !wallOnPaving(kk), ext(sgn), wallEnd, oneLine ? openBeside : undefined, sec, HEIGHTS_NEW);
             band(deck, P, cum, lo, hi, off, y, 0, (kk) => parapetTop(dp[kk - lo]), (kk) => raised(kk) && Math.max(dr[kk - lo], dr[kk + 1 - lo]) > PARAPET_FROM && !(oneLine && (endOff(kk) || endOff(kk + 1))) && parapetClear(line, kk, off(kk)) && !wallOnPaving(kk), ext(sgn), undefined, oneLine ? openBeside : undefined, sec);
           }
