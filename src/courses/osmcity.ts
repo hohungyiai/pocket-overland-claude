@@ -4727,6 +4727,7 @@ export async function buildPasirRisCourse(
     const m = new THREE.Mesh(g, mat);
     m.receiveShadow = true;
     kit.add(m);
+    return g;
   };
   const flatMat = (color: number, offset: number, tex: THREE.Texture | null = null) => {
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
@@ -4781,6 +4782,15 @@ export async function buildPasirRisCourse(
     lawnWall: DECK_MAT,
   };
   for (const [k, m] of Object.entries(MAT)) shared.share(`flat:${k}`, m);
+  // (The road's underside, under the walls fix: its top drawn again from
+  // below, with no pull towards the eye, so it sits behind a wall in front
+  // of it. Where a gap between a road's edge and the ground shows the road
+  // from below, it stays closed by the road, dark, as before the fix; from
+  // the top alone it showed the sky, Halus Link deck end near -3074,-1918.)
+  const ROAD_UNDER = flatMat(0x4a4c50, 0, asphaltTex);
+  ROAD_UNDER.side = THREE.BackSide;
+  ROAD_UNDER.polygonOffset = false;
+  shared.share('flat:roadUnder', ROAD_UNDER);
   type AccKey = keyof typeof MAT | 'wall' | 'roof' | 'lawn';
   // Buffers that look alike, drawn as one mesh a tile: each mesh is a draw
   // call (two with the sun's shadows), and the road sides' own mesh (see
@@ -4889,7 +4899,12 @@ export async function buildPasirRisCourse(
         continue;
       }
       if (key !== 'wall' && key !== 'roof') {
-        accMesh(acc, MAT[key], kit, UPRIGHT.has(key));
+        const g = accMesh(acc, MAT[key], kit, UPRIGHT.has(key));
+        if (g && key === 'road' && WALL_LINE_FIX) {
+          const m = new THREE.Mesh(g, ROAD_UNDER);
+          m.receiveShadow = true;
+          kit.add(m);
+        }
         cost(`mesh: ${key}`, '', t0);
         continue;
       }
