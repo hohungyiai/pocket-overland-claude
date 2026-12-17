@@ -4044,6 +4044,34 @@ export async function buildPasirRisCourse(
     probe.w = pw;
     return f > h ? f : h;
   }
+  /**
+   * Under the new heights: is the ground at the point of sealHits[q] held flat
+   * at that road's height, not rising 1 in 1 past its SEAL, because it lies
+   * between it and a road beside it that the new heights raised over it by
+   * more than a wall's start? Then the ground meets that road's wall level,
+   * the wall standing from it full height. (Rising past SEAL, the ground met
+   * the TPE's new wall over its slip road on the 4 m grid at whatever height
+   * each grid point had: a ragged foot, grass in Vs up the grey face,
+   * 1340.3,617.5, the user's K5.) (yr: that road's height here, or NaN to
+   * work it out roughly, for a point past the seal's reach.)
+   */
+  function wallFlat(q: number, yr: number): boolean {
+    if (!heightMoved) return false;
+    const L = sealHits[q];
+    if (L.d <= L.half + SEAL) return false;
+    const P = EP[L.line];
+    const cx = lerp(P[L.seg][0], P[L.seg + 1][0], L.u), cz = lerp(P[L.seg][1], P[L.seg + 1][1], L.u);
+    if (yr !== yr) yr = hasProfile[L.line] ? deckAtHit(L.line, L.seg, L.u) : Math.max(rawHeight(cx, cz), WL + 0.15);
+    for (let r = 0; r < sealHits.length; r++) {
+      const o = sealHits[r];
+      if (o.line === L.line || !hasProfile[o.line] || heightMoved[o.line] < 0.3) continue;
+      if (deckAtHit(o.line, o.seg, o.u) < yr + 0.5) continue;
+      const op = EP[o.line];
+      const ox = lerp(op[o.seg][0], op[o.seg + 1][0], o.u), oz = lerp(op[o.seg][1], op[o.seg + 1][1], o.u);
+      if (L.d + o.d <= Math.hypot(ox - cx, oz - cz) + 1.5) return true;
+    }
+    return false;
+  }
   function groundAt(x: number, z: number): number {
     let h = rawHeight(x, z);
     if (!(cell(x, z) & NEAR_ROAD)) return h;
@@ -4055,15 +4083,19 @@ export async function buildPasirRisCourse(
     // retaining wall where the bank should be. A road that comes back past
     // here further along its line, another limb of it, counts again.)
     sealHits.length = 0;
-    roads.each(x, z, 14 + SEAL, (line, seg, u, d) => {
+    roads.each(x, z, 14 + SEAL + (heightMoved ? STEP : 0), (line, seg, u, d) => {
       if (elevated[line]) return;
       const half = halfNear(line, seg, u) + 0.35;
-      if (d > half + SEAL + 2) return;
+      if (d > half + SEAL + 2 + (heightMoved ? STEP : 0)) return;
       sealHits.push({ line, seg, u, d, half, s: lerp(ECUM[line][seg], ECUM[line][seg + 1], u) });
     });
     sealHits.sort((p, q) => p.d - q.d);
     for (let q = 0; q < sealHits.length; q++) {
       const { line, seg, u, d, half, s } = sealHits[q];
+      // (Past the seal's reach, the road only holds the ground flat toward a
+      // road raised over it: see wallFlat below.)
+      const far = d > half + SEAL + 2;
+      if (far && !wallFlat(q, NaN)) continue;
       let other = false;
       for (let r = 0; r < q && !other; r++) other = sealHits[r].line === line && !!sealHits[r].used && Math.abs(sealHits[r].s - s) < 2 * (half + SEAL + 2);
       if (other) continue;
@@ -4128,7 +4160,7 @@ export async function buildPasirRisCourse(
           yr = Math.min(yr, lerp(ya, yb, (o / (h0 || 1) + 1) / 2));
         }
       }
-      const cap = yr - UNDER + Math.max(0, d - half - SEAL);
+      const cap = far || wallFlat(q, yr) ? yr - UNDER : yr - UNDER + Math.max(0, d - half - SEAL);
       if (cap < h) h = cap;
     }
     // And under junctions, which reach past their roads at the corners.
