@@ -4294,7 +4294,13 @@ export async function buildPasirRisCourse(
       easeBank(q, yr);
       const ew = bankEase.w;
       const fl = SEAL + (bankEase.flat - SEAL) * ew, sl = 1 + (bankEase.slope - 1) * ew;
-      const e0 = yr - UNDER + sl * Math.max(0, d - half - fl), eased = e0 + Math.max(0, bankEase.floor - e0) * ew;
+      // (The raised road's verge as a floor only out on the slope, never
+      // over the lower road's own flat nor steeper than 1 in 1 up from its
+      // end: let up to its level there, a grid point 1 m off slip road 49
+      // stood 0.9 m high and the ground came up 0.36 m through the slip,
+      // 1602,977.)
+      const e0 = yr - UNDER + sl * Math.max(0, d - half - fl);
+      const eased = e0 + Math.max(0, Math.min(bankEase.floor, yr - UNDER + Math.max(0, d - half - fl)) - e0) * ew;
       const cap = far ? (wf ? h + (yr - UNDER - h) * wf : eased < h ? h + (eased - h) * ew : h) : yr - UNDER + (1 - wallFlat(q, yr)) * (eased - yr + UNDER);
       if (cap < h) h = cap;
     }
