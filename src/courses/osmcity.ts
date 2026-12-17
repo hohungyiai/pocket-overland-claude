@@ -2056,6 +2056,10 @@ export async function buildPasirRisCourse(
   const heightSolve = (() => {
     if (!HEIGHTS_NEW) return null;
     const t0 = performance.now();
+    /** Where the ground beside a road on the ground stops being held flat at its height: 0.35 m kerb pad and groundAt's SEAL, 6 m (SEAL itself is set later). */
+    const TOUCH_FLAT = 0.35 + 6;
+    /** How far apart two roads still hold each other's height: the seal's reach, 2 m past the flat, and a little. */
+    const TOUCH_REACH = TOUCH_FLAT + 2.5;
     const MAINR = /^(motorway|trunk)$/;
     const LINKR = /_link$/;
     const lim = (i: number) => (MAINR.test(edges[i].cls) ? { g: 0.04, g2: 0.04, c: 0.01 } : LINKR.test(edges[i].cls) ? { g: 0.05, g2: 0.08, c: 0.02 } : { g: 0.08, g2: 0.08, c: 0.03 });
@@ -2263,12 +2267,14 @@ export async function buildPasirRisCourse(
       // Touching another road (a slip road's taper along the road it
       // joins): held where they touch, to 1 m apart (the widths being
       // rough), easing away as they part to 4 m; where they were level.
+      // (Stage 3: on to TOUCH_REACH, where the ground between them is the
+      // lower road's flat seal: see wt below.)
       const [x, z] = along(i, true, s);
       let near = -1, best = Infinity, nso = 0;
-      roads.each(x, z, EHALF[i] + 8, (o, seg, u, dd) => {
+      roads.each(x, z, EHALF[i] + TOUCH_REACH + 6, (o, seg, u, dd) => {
         if (o === i) return;
         const gap = dd - EHALF[i] - halfNear(o, seg, u);
-        if (gap > 4 || gap >= best) return;
+        if (gap > TOUCH_REACH || gap >= best) return;
         const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
         if (Math.abs(TD[q] - yOld(o, so)) > 0.5) return;
         best = gap;
@@ -2284,7 +2290,13 @@ export async function buildPasirRisCourse(
         // from 1 m, the TPE stood 3-5 cm off its today's height beside the
         // slip road along the nose's paved tip, which tilted it past 1 in
         // 20 across and turned it to grass, 1650,1068.)
-        const wt = Math.max(0, best - 2.5) * 0.05;
+        // (Further apart, up to the reach of the ground's seal beside the
+        // lower road, SEAL m flat then 1:1 (see groundAt): held as near as
+        // that slope lets a bank rise between them, 1:2 past the flat. Not
+        // held at all past 4 m, the TPE climbing earlier stood 1.4 m over a
+        // road 6 m off that was level with it today, and no bank fitted: a
+        // grey wall with a ragged foot along it, 1340.3,617.5.)
+        const wt = best <= 4 ? Math.max(0, best - 2.5) * 0.05 : 0.075 + Math.max(0, best - TOUCH_FLAT) * 0.5;
         // (Kept as they were on today's map, not as the 4% ramps would
         // have them: the TPE's approach, climbing at 4% from further back,
         // stood up to 0.9 m over the slip road it ran beside 0.1 m under
