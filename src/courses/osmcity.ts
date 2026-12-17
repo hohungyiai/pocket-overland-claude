@@ -4114,6 +4114,52 @@ export async function buildPasirRisCourse(
     }
     return w;
   }
+  /**
+   * Under the new heights, where they raised a road beside a lower one and
+   * there is room for a bank between them: the lower road's seal eased so
+   * the ground rises from it no more steeply than it must to meet the raised
+   * road at its edge (1 in 2 where there is room), its flat cut short to
+   * make room, but never under a ground step. Held flat 6 m past its kerb,
+   * then 1 in 1, the ground's 4 m grid cut the sharp crease diagonally:
+   * under the bank raised 1.4 m by slip 137 the grass met the avenue's
+   * verge in scallops, 5.5 m at one grid point and 8.1 m at the next,
+   * 2127.5,2141.5. Sets bankEase.w (0 to 1), .flat (m past the seal's
+   * half) and .slope.
+   */
+  const bankEase = { w: 0, flat: SEAL, slope: 1 };
+  function easeBank(q: number, yr: number) {
+    bankEase.w = 0;
+    bankEase.flat = SEAL;
+    bankEase.slope = 1;
+    if (!heightMoved) return;
+    const L = sealHits[q];
+    const P = EP[L.line];
+    const cx = lerp(P[L.seg][0], P[L.seg + 1][0], L.u), cz = lerp(P[L.seg][1], P[L.seg + 1][1], L.u);
+    if (yr !== yr) yr = hasProfile[L.line] ? deckAtHit(L.line, L.seg, L.u) : Math.max(rawHeight(cx, cz), WL + 0.15);
+    for (let r = 0; r < sealHits.length; r++) {
+      const o = sealHits[r];
+      if (o.line === L.line || !hasProfile[o.line]) continue;
+      const rise = moveAt(o.line, o.s);
+      const moved = smoothstep(0.2, 0.4, rise);
+      if (!moved) continue;
+      const over = deckAtHit(o.line, o.seg, o.u) - yr;
+      const up = smoothstep(0.3, 0.8, over) * smoothstep(3, 2.2, over - rise);
+      if (!up) continue;
+      const op = EP[o.line];
+      const ox = lerp(op[o.seg][0], op[o.seg + 1][0], o.u), oz = lerp(op[o.seg][1], op[o.seg + 1][1], o.u);
+      const cd = Math.hypot(ox - cx, oz - cz);
+      const w = moved * up * smoothstep(4, 1, L.d + o.d - cd);
+      if (w <= bankEase.w) continue;
+      // (Up to its level a ground step short of its edge, its verge level
+      // there: met at the edge itself, the slope still fell away 0.8 m
+      // within the wall builder's reach and stood a grey wall along it.)
+      const gap = cd - o.half - L.half - STEP / 2;
+      const flat = Math.max(STEP, Math.min(SEAL, gap - 2 * over));
+      bankEase.w = w;
+      bankEase.flat = flat;
+      bankEase.slope = Math.min(1, over / Math.max(0.1, gap - flat));
+    }
+  }
   function groundAt(x: number, z: number): number {
     let h = rawHeight(x, z);
     if (!(cell(x, z) & NEAR_ROAD)) return h;
@@ -4138,7 +4184,10 @@ export async function buildPasirRisCourse(
       // road raised over it: see wallFlat below.)
       const far = d > half + SEAL + 2;
       const wf = far ? wallFlat(q, NaN) : 0;
-      if (far && !wf) continue;
+      if (far && !wf) {
+        easeBank(q, NaN);
+        if (!bankEase.w) continue;
+      }
       let other = false;
       for (let r = 0; r < q && !other; r++) other = sealHits[r].line === line && !!sealHits[r].used && Math.abs(sealHits[r].s - s) < 2 * (half + SEAL + 2);
       if (other) continue;
@@ -4203,8 +4252,13 @@ export async function buildPasirRisCourse(
           yr = Math.min(yr, lerp(ya, yb, (o / (h0 || 1) + 1) / 2));
         }
       }
-      // (Past the reach, where held: eased from the ground as it is down to flat.)
-      const cap = far ? h + (yr - UNDER - h) * wf : yr - UNDER + (1 - wallFlat(q, yr)) * Math.max(0, d - half - SEAL);
+      // (Past the reach, where held: eased from the ground as it is down to
+      // flat; or, where a bank is eased, down to its slope.)
+      easeBank(q, yr);
+      const ew = bankEase.w;
+      const fl = SEAL + (bankEase.flat - SEAL) * ew, sl = 1 + (bankEase.slope - 1) * ew;
+      const eased = yr - UNDER + sl * Math.max(0, d - half - fl);
+      const cap = far ? (wf ? h + (yr - UNDER - h) * wf : eased < h ? h + (eased - h) * ew : h) : yr - UNDER + (1 - wallFlat(q, yr)) * sl * Math.max(0, d - half - fl);
       if (cap < h) h = cap;
     }
     // And under junctions, which reach past their roads at the corners.
