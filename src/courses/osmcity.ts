@@ -2317,6 +2317,24 @@ export async function buildPasirRisCourse(
           if ((mine(i, near) || best <= 0.5) && !touchTied.has(key)) (touchTied.add(key), TA.push(q), TB.push(qo), TW.push(wt));
         }
       }
+      // Beside a lower road on the ground, within the reach of its seal: no
+      // higher over it than today, unless the seal's 1:1 slope lets a bank
+      // rise to meet it. (The TPE climbing earlier stood 0.9 m higher over a
+      // road 8 m off that was 1.9 m under it today: its wall half as tall
+      // again, on the seal's slope as it rose and fell along it, 1368.6,645.6.)
+      if (!elevated[i] && !isDeck[i]) {
+        let cap = Infinity;
+        roads.each(x, z, EHALF[i] + TOUCH_REACH + 6, (o, seg, u, dd) => {
+          if (o === i || elevated[o]) return;
+          const gap = dd - EHALF[i] - halfNear(o, seg, u);
+          if (gap < 1 || gap > TOUCH_REACH) return;
+          const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
+          const yo = yOld(o, so);
+          if (TD[q] - yo <= 0.5) return;
+          cap = Math.min(cap, Math.max(TD[q], yo + Math.max(0, gap - TOUCH_FLAT)) + 0.075);
+        });
+        if (cap < Infinity) (FQ.push(q), FW.push(1000), FT.push(cap - 1000));
+      }
       // Headroom: over or under a road it crosses, it keeps at least the
       // room it had, less half of what it had to spare over 6 m, where the
       // other stays as it was; 6 m where both are reshaped.
