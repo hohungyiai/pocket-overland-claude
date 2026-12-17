@@ -4101,13 +4101,14 @@ export async function buildPasirRisCourse(
       if (!up) continue;
       const op = EP[o.line];
       const ox = lerp(op[o.seg][0], op[o.seg + 1][0], o.u), oz = lerp(op[o.seg][1], op[o.seg + 1][1], o.u);
-      // (And only with no room for a bank between them: its 1 in 1 from the
-      // lower road's seal up to this one's edge, with a lattice step to
-      // spare. Beside the TPE at 1744,1261, 12 m from its street's seal, the
-      // bank it had stays.)
+      // (And only where the lower road's seal reaches this one's edge, or
+      // all but: no room for the bank to start. Beside the TPE at 1744,1261,
+      // 12 m from its street's seal, and beside the slip at 2127.5,2141.5,
+      // 4.4 m from its avenue's, the grass bank they had stays: held flat,
+      // they were a grey wall with the ragged grass foot this is for.)
       const cd = Math.hypot(ox - cx, oz - cz);
-      const room = cd - o.half - L.half - SEAL - over;
-      w = Math.max(w, moved * up * smoothstep(STEP, STEP / 2, room) * smoothstep(4, 1, L.d + o.d - cd));
+      const room = cd - o.half - L.half - SEAL;
+      w = Math.max(w, moved * up * smoothstep(2, 1, room) * smoothstep(4, 1, L.d + o.d - cd));
     }
     return w;
   }
