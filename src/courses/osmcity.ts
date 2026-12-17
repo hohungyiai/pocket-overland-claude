@@ -1002,11 +1002,11 @@ export async function buildPasirRisCourse(
   const oneLine = edges.some((e) => e.ta || e.tb);
   // (Plan "Smooth interchanges", stage 2: an expressway's ramps climb at
   // no more than its 4% limit where they have room, slip roads and others
-  // at RAMP_GRADE as before. ?heights=old: all at RAMP_GRADE. On the
-  // interchange test bench only until stage 3, which gives the whole map
-  // its own round; ?heights=new turns them on for any redrawn map.)
+  // at RAMP_GRADE as before. ?heights=old: all at RAMP_GRADE. Stage 3:
+  // on every redrawn map, the whole map too; ?heights=old gives today's
+  // heights until the user has driven the new ones.)
   const HEIGHTS_ARG = new URLSearchParams(pageSearch()).get('heights');
-  const HEIGHTS_NEW = oneLine && HEIGHTS_ARG !== 'old' && (HEIGHTS_ARG === 'new' || /(^|\/)interchanges\.json$/.test(mapUrl));
+  const HEIGHTS_NEW = oneLine && HEIGHTS_ARG !== 'old';
   // (?wallline=old draws road and marking tops from both sides, as before
   // the walls fix: for comparing pictures.)
   const WALL_LINE_FIX = new URLSearchParams(pageSearch()).get('wallline') !== 'old';
