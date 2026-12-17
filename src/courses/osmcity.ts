@@ -4126,11 +4126,12 @@ export async function buildPasirRisCourse(
    * 2127.5,2141.5. Sets bankEase.w (0 to 1), .flat (m past the seal's
    * half) and .slope.
    */
-  const bankEase = { w: 0, flat: SEAL, slope: 1 };
+  const bankEase = { w: 0, flat: SEAL, slope: 1, floor: -Infinity };
   function easeBank(q: number, yr: number) {
     bankEase.w = 0;
     bankEase.flat = SEAL;
     bankEase.slope = 1;
+    bankEase.floor = -Infinity;
     if (!heightMoved) return;
     const L = sealHits[q];
     const P = EP[L.line];
@@ -4148,16 +4149,45 @@ export async function buildPasirRisCourse(
       const op = EP[o.line];
       const ox = lerp(op[o.seg][0], op[o.seg + 1][0], o.u), oz = lerp(op[o.seg][1], op[o.seg + 1][1], o.u);
       const cd = Math.hypot(ox - cx, oz - cz);
-      const w = moved * up * smoothstep(4, 1, L.d + o.d - cd);
-      if (w <= bankEase.w) continue;
       // (Up to its level a ground step short of its edge, its verge level
       // there: met at the edge itself, the slope still fell away 0.8 m
       // within the wall builder's reach and stood a grey wall along it.)
       const gap = cd - o.half - L.half - STEP / 2;
       const flat = Math.max(STEP, Math.min(SEAL, gap - 2 * over));
+      const need = over / Math.max(0.1, gap - flat);
+      // (Only where a slope of 1 in 2 or so reaches it, well apart from the
+      // places held flat to a wall, where none does; past the seal's
+      // own reach, where the ground was the raised road's bank, a slope that
+      // cannot reach it cut that bank 2.5 m down beside the TPE at
+      // 2083.1,2123.4.)
+      let w = moved * up * smoothstep(4, 1, L.d + o.d - cd) * smoothstep(0.75, 0.55, need);
+      if (w <= bankEase.w) continue;
+      // (Nor across another raised road nearer here: the bank is that
+      // road's. Eased toward a road further off, the avenue's slope cut the
+      // TPE's own bank beside it 2.5 m down, 2083.1,2123.4.)
+      for (let k = 0; k < sealHits.length && w > 0; k++) {
+        const n = sealHits[k];
+        if (n.line === L.line || n.line === o.line || !hasProfile[n.line]) continue;
+        w *= smoothstep(-1, 0, n.d - n.half - (o.d - o.half));
+      }
+      if (w <= bankEase.w) continue;
+      // (Its piece nearest here: sealHits run nearest first.)
+      let n = o;
+      for (const m of sealHits) if (m.line === o.line) { n = m; break; }
+      // (Nor within a ground step of its edge, where the ground is its
+      // own: eased there, walls beside the PIE viaduct, 1250.8,1879.9, and
+      // by Tampines Avenue 12, -186.4,210.4, came out a square stub and a
+      // bare edge.)
+      w *= smoothstep(STEP / 2, STEP, n.d - n.half);
+      if (w <= bankEase.w) continue;
       bankEase.w = w;
       bankEase.flat = flat;
-      bankEase.slope = Math.min(1, over / Math.max(0.1, gap - flat));
+      bankEase.slope = Math.min(1, need);
+      // (And never under the raised road's own verge, level a ground step
+      // out from its edge and 1 in 1 from there: worked out from the lower
+      // road's nearest point, the slope came short of it beside the TPE at
+      // 1623.3,978.9, its bank 0.6 m cut.)
+      bankEase.floor = deckAtHit(n.line, n.seg, n.u) - UNDER - Math.max(0, n.d - n.half - STEP / 2);
     }
   }
   function groundAt(x: number, z: number): number {
@@ -4257,8 +4287,8 @@ export async function buildPasirRisCourse(
       easeBank(q, yr);
       const ew = bankEase.w;
       const fl = SEAL + (bankEase.flat - SEAL) * ew, sl = 1 + (bankEase.slope - 1) * ew;
-      const eased = yr - UNDER + sl * Math.max(0, d - half - fl);
-      const cap = far ? (wf ? h + (yr - UNDER - h) * wf : eased < h ? h + (eased - h) * ew : h) : yr - UNDER + (1 - wallFlat(q, yr)) * sl * Math.max(0, d - half - fl);
+      const e0 = yr - UNDER + sl * Math.max(0, d - half - fl), eased = e0 + Math.max(0, bankEase.floor - e0) * ew;
+      const cap = far ? (wf ? h + (yr - UNDER - h) * wf : eased < h ? h + (eased - h) * ew : h) : yr - UNDER + (1 - wallFlat(q, yr)) * (eased - yr + UNDER);
       if (cap < h) h = cap;
     }
     // And under junctions, which reach past their roads at the corners.
