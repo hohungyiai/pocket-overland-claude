@@ -4075,10 +4075,7 @@ export async function buildPasirRisCourse(
    * footpaths 5-8 cm by the Pasir Ris Flyover, -140,117.3.) (Raised right
    * there, not somewhere along it: Upper Changi Road East, raised 0.58 m
    * further on but not beside 1844,1936, had the ground there held down 5.5 m
-   * to the road below its bank.) (And only where it stood near enough level
-   * with it today, no bank between: by the Pasir Ris Flyover, -136,118, the
-   * road 0.4 m higher than today but 6 m over the street below as today had
-   * its bank down to that street flattened, a 6 m wall.) (yr: that road's
+   * to the road below its bank.) (yr: that road's
    * height here, or NaN to work it out roughly, for a point past the seal's
    * reach.)
    */
@@ -4097,18 +4094,23 @@ export async function buildPasirRisCourse(
       const moved = smoothstep(0.2, 0.4, rise);
       if (!moved) continue;
       const over = deckAtHit(o.line, o.seg, o.u) - yr;
-      const up = smoothstep(0.3, 0.8, over) * smoothstep(1.5, 0.8, over - rise);
+      // (Nor where it stood well over it already, with its bank down to it:
+      // the TPE at 1582.5,927.9, 0.4 m higher than before over a street
+      // 5.5 m below, kept that bank.)
+      const up = smoothstep(0.3, 0.8, over) * smoothstep(3, 2.2, over - rise);
       if (!up) continue;
       const op = EP[o.line];
       const ox = lerp(op[o.seg][0], op[o.seg + 1][0], o.u), oz = lerp(op[o.seg][1], op[o.seg + 1][1], o.u);
-      // (And only where the lower road's seal reaches this one's edge, or
-      // all but: no room for the bank to start. Beside the TPE at 1744,1261,
-      // 12 m from its street's seal, and beside the slip at 2127.5,2141.5,
-      // 4.4 m from its avenue's, the grass bank they had stays: held flat,
-      // they were a grey wall with the ragged grass foot this is for.)
+      // (And only with no room between the lower road's seal and this one's
+      // edge for a bank at 1 in 1 up to it. Beside the TPE at 1744,1261,
+      // 12 m from its street's seal, beside the slip at 2127.5,2141.5, 4.4 m
+      // from its avenue's for a 3.6 m rise, and by the Pasir Ris Flyover at
+      // -136,118, the grass bank they had stays: held flat, they were grey
+      // walls with the ragged grass foot this is for. At K5's far end,
+      // 1368.6,645.6, 2.1 m for 3.2 m, held flat.)
       const cd = Math.hypot(ox - cx, oz - cz);
-      const room = cd - o.half - L.half - SEAL;
-      w = Math.max(w, moved * up * smoothstep(2, 1, room) * smoothstep(4, 1, L.d + o.d - cd));
+      const room = cd - o.half - L.half - SEAL - over;
+      w = Math.max(w, moved * up * smoothstep(0.5, -0.5, room) * smoothstep(4, 1, L.d + o.d - cd));
     }
     return w;
   }
