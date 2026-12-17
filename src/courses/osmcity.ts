@@ -1573,6 +1573,16 @@ export async function buildPasirRisCourse(
   let relDelta: (Float32Array | undefined)[] | null = null;
   /** How far each road the new heights reshape stands from today's, at most (m): 0 where they leave it as today. */
   let heightMoved: Float32Array | null = null;
+  /** Each such road's change from today's height every metre or so along it (m, up +), as relDelta is laid out. */
+  let heightMove: (Float32Array | undefined)[] | null = null;
+  const moveAt = (i: number, s: number): number => {
+    const D = heightMove?.[i];
+    if (!D) return 0;
+    const n = D.length - 1;
+    const q = Math.max(0, Math.min(n, (s / ELEN[i]) * n));
+    const k = Math.min(n - 1, Math.floor(q));
+    return D[k] + (D[k + 1] - D[k]) * (q - k);
+  };
   const relAlong = (i: number, s: number): number => {
     const r = relAlong0(i, s);
     const D = relDelta?.[i];
@@ -2470,6 +2480,13 @@ export async function buildPasirRisCourse(
     }
     for (const e of also) (delta[e.i] ??= new Float32Array(e.n + 1))[e.k] = ys[e.q] - e.t;
     relDelta = delta;
+    const mv: (Float32Array | undefined)[] = edges.map(() => undefined);
+    for (let q = 0; q < N; q++) {
+      const { i, k, n } = AT[q];
+      (mv[i] ??= new Float32Array(n + 1))[k] = ys[q] - TD[q];
+    }
+    for (const e of also) (mv[e.i] ??= new Float32Array(e.n + 1))[e.k] = ys[e.q] - TD[e.q];
+    heightMove = mv;
     heightMoved = new Float32Array(edges.length);
     for (let q = 0; q < N; q++) heightMoved[AT[q].i] = Math.max(heightMoved[AT[q].i], Math.abs(ys[q] - TD[q]));
     return { chains: chains.length, runs: chains.map((r) => r.map((it) => [it.i, it.fwd ? 1 : 0])), samples: N, ties: ta.length, holds: fq.length, rooms: sa.length, unmet, iters, runIters, msBuild: +tBuild.toFixed(0), ms: +(performance.now() - t0).toFixed(0) };
@@ -4045,32 +4062,48 @@ export async function buildPasirRisCourse(
     return f > h ? f : h;
   }
   /**
-   * Under the new heights: is the ground at the point of sealHits[q] held flat
-   * at that road's height, not rising 1 in 1 past its SEAL, because it lies
-   * between it and a road beside it that the new heights raised over it by
-   * more than a wall's start? Then the ground meets that road's wall level,
-   * the wall standing from it full height. (Rising past SEAL, the ground met
-   * the TPE's new wall over its slip road on the 4 m grid at whatever height
-   * each grid point had: a ragged foot, grass in Vs up the grey face,
-   * 1340.3,617.5, the user's K5.) (yr: that road's height here, or NaN to
-   * work it out roughly, for a point past the seal's reach.)
+   * Under the new heights: how far (0 to 1) the ground at the point of
+   * sealHits[q] is held flat at that road's height past its SEAL, not rising
+   * 1 in 1, because it lies between it and a road beside it that the new
+   * heights raised over it by more than a wall's start. Then the ground meets
+   * that road's wall level, the wall standing from it full height. (Rising
+   * past SEAL, the ground met the TPE's new wall over its slip road on the
+   * 4 m grid at whatever height each grid point had: a ragged foot, grass in
+   * Vs up the grey face, 1340.3,617.5, the user's K5.) (Eased in, by how
+   * nearly the point lies between them and by the height between them: held
+   * flat or not, the ground stepped where it changed over, and buried
+   * footpaths 5-8 cm by the Pasir Ris Flyover, -140,117.3.) (Raised right
+   * there, not somewhere along it: Upper Changi Road East, raised 0.58 m
+   * further on but not beside 1844,1936, had the ground there held down 5.5 m
+   * to the road below its bank.) (And only where it stood near enough level
+   * with it today, no bank between: by the Pasir Ris Flyover, -136,118, the
+   * road 0.4 m higher than today but 6 m over the street below as today had
+   * its bank down to that street flattened, a 6 m wall.) (yr: that road's
+   * height here, or NaN to work it out roughly, for a point past the seal's
+   * reach.)
    */
-  function wallFlat(q: number, yr: number): boolean {
-    if (!heightMoved) return false;
+  function wallFlat(q: number, yr: number): number {
+    if (!heightMoved) return 0;
     const L = sealHits[q];
-    if (L.d <= L.half + SEAL) return false;
+    if (L.d <= L.half + SEAL) return 0;
     const P = EP[L.line];
     const cx = lerp(P[L.seg][0], P[L.seg + 1][0], L.u), cz = lerp(P[L.seg][1], P[L.seg + 1][1], L.u);
     if (yr !== yr) yr = hasProfile[L.line] ? deckAtHit(L.line, L.seg, L.u) : Math.max(rawHeight(cx, cz), WL + 0.15);
+    let w = 0;
     for (let r = 0; r < sealHits.length; r++) {
       const o = sealHits[r];
-      if (o.line === L.line || !hasProfile[o.line] || heightMoved[o.line] < 0.3) continue;
-      if (deckAtHit(o.line, o.seg, o.u) < yr + 0.5) continue;
+      if (o.line === L.line || !hasProfile[o.line]) continue;
+      const rise = moveAt(o.line, o.s);
+      const moved = smoothstep(0.2, 0.4, rise);
+      if (!moved) continue;
+      const over = deckAtHit(o.line, o.seg, o.u) - yr;
+      const up = smoothstep(0.3, 0.8, over) * smoothstep(1.5, 0.8, over - rise);
+      if (!up) continue;
       const op = EP[o.line];
       const ox = lerp(op[o.seg][0], op[o.seg + 1][0], o.u), oz = lerp(op[o.seg][1], op[o.seg + 1][1], o.u);
-      if (L.d + o.d <= Math.hypot(ox - cx, oz - cz) + 1.5) return true;
+      w = Math.max(w, moved * up * smoothstep(4, 1, L.d + o.d - Math.hypot(ox - cx, oz - cz)));
     }
-    return false;
+    return w;
   }
   function groundAt(x: number, z: number): number {
     let h = rawHeight(x, z);
@@ -4095,7 +4128,8 @@ export async function buildPasirRisCourse(
       // (Past the seal's reach, the road only holds the ground flat toward a
       // road raised over it: see wallFlat below.)
       const far = d > half + SEAL + 2;
-      if (far && !wallFlat(q, NaN)) continue;
+      const wf = far ? wallFlat(q, NaN) : 0;
+      if (far && !wf) continue;
       let other = false;
       for (let r = 0; r < q && !other; r++) other = sealHits[r].line === line && !!sealHits[r].used && Math.abs(sealHits[r].s - s) < 2 * (half + SEAL + 2);
       if (other) continue;
@@ -4160,7 +4194,8 @@ export async function buildPasirRisCourse(
           yr = Math.min(yr, lerp(ya, yb, (o / (h0 || 1) + 1) / 2));
         }
       }
-      const cap = far || wallFlat(q, yr) ? yr - UNDER : yr - UNDER + Math.max(0, d - half - SEAL);
+      // (Past the reach, where held: eased from the ground as it is down to flat.)
+      const cap = far ? h + (yr - UNDER - h) * wf : yr - UNDER + (1 - wallFlat(q, yr)) * Math.max(0, d - half - SEAL);
       if (cap < h) h = cap;
     }
     // And under junctions, which reach past their roads at the corners.
