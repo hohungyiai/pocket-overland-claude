@@ -1007,6 +1007,8 @@ export async function buildPasirRisCourse(
   // heights until the user has driven the new ones.)
   const HEIGHTS_ARG = new URLSearchParams(pageSearch()).get('heights');
   const HEIGHTS_NEW = oneLine && HEIGHTS_ARG !== 'old';
+  /** Where today's build already drew the new heights (stage 2: the interchange bench, or ?heights=new): its junction paving is today's there. */
+  const HEIGHTS_TODAY = HEIGHTS_NEW && (HEIGHTS_ARG === 'new' || /(^|\/)interchanges\.json$/.test(mapUrl));
   // (?wallline=old draws road and marking tops from both sides, as before
   // the walls fix: for comparing pictures.)
   const WALL_LINE_FIX = new URLSearchParams(pageSearch()).get('wallline') !== 'old';
@@ -3083,7 +3085,12 @@ export async function buildPasirRisCourse(
   const jNew = (id: number) => {
     if (!HEIGHTS_NEW) return false;
     let v = jNewOf.get(id);
-    if (v === undefined) jNewOf.set(id, (v = JPOLY[id].mouths.some((m) => (heightMoved?.[m.line] ?? 0) > 0.02)));
+    // (Or where today's build already drew it so: on the bench, drawn the
+    // old way at a junction whose roads stage 3 leaves alone, the eased
+    // squares stage 2 laid there went, its yellow line 6 cm up off the
+    // paving at 1763.5,2125.8 and an island 6 mm under its kerb's top at
+    // 1781.5,2117.4.)
+    if (v === undefined) jNewOf.set(id, (v = HEIGHTS_TODAY || JPOLY[id].mouths.some((m) => (heightMoved?.[m.line] ?? 0) > 0.02)));
     return v;
   };
   const jMeshOf = new Map<number, { P: XZ[]; Y: number[]; T: number[]; cells: Map<number, number[]> } | null>();
