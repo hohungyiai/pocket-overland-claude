@@ -1023,9 +1023,7 @@ export async function buildPasirRisCourse(
   const LOW_SPAN = 6.3;
   /** Expressway ramps kept at RAMP_GRADE: see lift. */
   const rgKeep = new Uint8Array(edges.length);
-  /** Expressway ramps kept at RAMP_GRADE: see heightSolve (kept between lifts). */
-  const rgHold = new Uint8Array(edges.length);
-  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && !rgKeep[i] && !rgHold[i] && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
+  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && !rgKeep[i] && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
   // (How far apart in height two roads may stand and still be paved across
   // where they part: 25 cm on redrawn maps, whose kerbs and walls stand
   // between roads further apart (feedback 9); 0.8 m on today's map, which
@@ -2060,10 +2058,6 @@ export async function buildPasirRisCourse(
   const heightSolve = (() => {
     if (!HEIGHTS_NEW) return null;
     const t0 = performance.now();
-    /** Where the ground beside a road on the ground stops being held flat at its height: 0.35 m kerb pad and groundAt's SEAL, 6 m (SEAL itself is set later). */
-    const TOUCH_FLAT = 0.35 + 6;
-    /** How far past a road on the ground its seal still holds the ground down: 2 m past the flat, and a little. */
-    const TOUCH_REACH = TOUCH_FLAT + 2.5;
     const MAINR = /^(motorway|trunk)$/;
     const LINKR = /_link$/;
     const lim = (i: number) => (MAINR.test(edges[i].cls) ? { g: 0.04, g2: 0.04, c: 0.01 } : LINKR.test(edges[i].cls) ? { g: 0.05, g2: 0.08, c: 0.02 } : { g: 0.08, g2: 0.08, c: 0.03 });
@@ -2177,55 +2171,6 @@ export async function buildPasirRisCourse(
       edges.forEach((_, i) => isDeck[i] && relToday.set(i, Float64Array.from(ECUM[i], (s) => relAlong0(i, s))));
       rgToday = false;
       again();
-      // An expressway's ramp kept at today's grade where at 4% it would
-      // stand higher over a road on the ground beside it than today, more
-      // than the ground's seal lets a bank rise between them: that road
-      // stays as it is, the ground beside it held flat to the ramp's edge.
-      // (At 4% the TPE began its climb to the Tampines Viaduct earlier,
-      // up to 1.4 m over its slip road 6-8 m off, level with it today: a
-      // grey wall with a ragged foot where today's map has grass,
-      // 1340.3,617.5 to 1368.6,645.6, the user's K5. Held to that road's
-      // height instead, the expressways bent wherever roads ran so.)
-      let held = 0;
-      for (let q = 0; q < N; q += 2) {
-        const i = AT[q].i;
-        if (rgHold[i] || elevated[i] || isDeck[i] || rg(i) >= RAMP_GRADE || T[q] - TD[q] < 0.3) continue;
-        const [x, z] = along(i, true, (AT[q].k / AT[q].n) * ELEN[i]);
-        let hit = false;
-        roads.each(x, z, EHALF[i] + TOUCH_REACH + 6, (o, seg, u, dd) => {
-          if (hit || o === i || elevated[o] || sampleOf[o]) return;
-          const gap = dd - EHALF[i] - halfNear(o, seg, u);
-          if (gap < 1 || gap > TOUCH_REACH) return;
-          const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
-          const top = yOld(o, so) + Math.max(0, gap - TOUCH_FLAT);
-          if (T[q] - top > Math.max(0, TD[q] - top) + 0.3) hit = true;
-        });
-        if (!hit) continue;
-        rgHold[i] = 1;
-        held++;
-        // (And the other carriageway beside it, the same road's: held alone,
-        // the TPE's two stood 0.75 m apart across the grass between them, a
-        // grey face along it, 1378.3,635.5.)
-        roads.each(x, z, 25, (o) => {
-          if (!rgHold[o] && sampleOf[o] && !elevated[o] && !isDeck[o] && edges[o].name && edges[o].name === edges[i].name && rg(o) < RAMP_GRADE) (rgHold[o] = 1), held++;
-        });
-      }
-      if (held) {
-        again();
-        for (let q = 0; q < N; q++) {
-          const { i, k, n } = AT[q];
-          const s = (k / n) * ELEN[i];
-          const y = yOld(i, s);
-          T[q] = Y[q] = y;
-          const [x, z] = along(i, true, s);
-          if (!elevated[i] && !isDeck[i]) LO[q] = Math.min(y, roadBase(i, s, x, z));
-          if (isDeck[i]) {
-            const g = baseAt(x, z) + LOW_SPAN;
-            LO[q] = y >= g ? g : -Infinity;
-          }
-        }
-        for (const e of also) e.t = yOld(e.i, (e.k / e.n) * ELEN[e.i]);
-      }
     }
     const idxAt = (o: number, so: number) => {
       const S = sampleOf[o]!;
