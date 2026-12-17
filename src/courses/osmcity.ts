@@ -1007,6 +1007,9 @@ export async function buildPasirRisCourse(
   // its own round; ?heights=new turns them on for any redrawn map.)
   const HEIGHTS_ARG = new URLSearchParams(pageSearch()).get('heights');
   const HEIGHTS_NEW = oneLine && HEIGHTS_ARG !== 'old' && (HEIGHTS_ARG === 'new' || /(^|\/)interchanges\.json$/.test(mapUrl));
+  // (?wallline=old draws road and marking tops from both sides, as before
+  // the walls fix: for comparing pictures.)
+  const WALL_LINE_FIX = new URLSearchParams(pageSearch()).get('wallline') !== 'old';
   const RG_OFF = new URLSearchParams(pageSearch()).get('rg') === 'old';
   // (The ground's lattice, 4 m on every map. The ridges a bank showed on
   // it, -147.9,64.5, were the smooth ground's own cliffs and stairs, now
@@ -4724,6 +4727,7 @@ export async function buildPasirRisCourse(
     const m = new THREE.Mesh(g, mat);
     m.receiveShadow = true;
     kit.add(m);
+    return g;
   };
   const flatMat = (color: number, offset: number, tex: THREE.Texture | null = null) => {
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
@@ -4745,9 +4749,17 @@ export async function buildPasirRisCourse(
   // if facing down, and the road's edge face showed black at the ramp's
   // nose, 1776.6,1424.2.)
   const frontMat = (m: THREE.MeshStandardMaterial) => ((m.side = THREE.FrontSide), m);
+  // (Road and marking tops drawn from above only, under the walls fix: seen
+  // from below at a grazing angle, beside a raised road's wall, their pull
+  // towards the eye (polygonOffset grows with how steeply a face is seen)
+  // drew the road's edge and its yellow line through the wall, a thin dark
+  // line along it, TPE wall 1807,1421 at eye 1.6-5.6 m. Every top faces up
+  // (checked: none wound down but zero-area slivers). The kerb's side faces,
+  // drawn in its mesh, are given both ways round: see groupMesh.)
+  const topMat = (m: THREE.MeshStandardMaterial) => (WALL_LINE_FIX ? ((m.side = THREE.FrontSide), m) : m);
   const MAT = {
-    road: flatMat(0x4a4c50, -3, asphaltTex),
-    kerb: flatMat(0xb9b5aa, -2),
+    road: topMat(flatMat(0x4a4c50, -3, asphaltTex)),
+    kerb: topMat(flatMat(0xb9b5aa, -2)),
     // (A kerb's side down to the ground, the user's rule S3: kept apart from
     // the kerb's top, which the checks read as the kerb, and lit upright.)
     kerbSide: flatMat(0xb9b5aa, -2),
@@ -4759,17 +4771,26 @@ export async function buildPasirRisCourse(
     // line beside it, seen edge on: a dark hairline down the TPE's nose.)
     roadSide: frontMat(flatMat(0x4a4c50, 0)),
     kerbFoot: flatMat(0xb9b5aa, 0),
-    white: flatMat(0xf2efe4, -5),
-    yellow: flatMat(0xe0b52a, -5),
-    box: flatMat(0xe0b52a, -5),
-    foot: flatMat(0xbdb7aa, -1),
-    cycle: flatMat(0xa45b49, -2, tartanTex),
+    white: topMat(flatMat(0xf2efe4, -5)),
+    yellow: topMat(flatMat(0xe0b52a, -5)),
+    box: topMat(flatMat(0xe0b52a, -5)),
+    foot: topMat(flatMat(0xbdb7aa, -1)),
+    cycle: topMat(flatMat(0xa45b49, -2, tartanTex)),
     rail: flatMat(0xd9d6cf, -1),
     ballast: flatMat(0x7d7872, -1),
     deck: DECK_MAT,
     lawnWall: DECK_MAT,
   };
   for (const [k, m] of Object.entries(MAT)) shared.share(`flat:${k}`, m);
+  // (The road's underside, under the walls fix: its top drawn again from
+  // below, with no pull towards the eye, so it sits behind a wall in front
+  // of it. Where a gap between a road's edge and the ground shows the road
+  // from below, it stays closed by the road, dark, as before the fix; from
+  // the top alone it showed the sky, Halus Link deck end near -3074,-1918.)
+  const ROAD_UNDER = flatMat(0x4a4c50, 0, asphaltTex);
+  ROAD_UNDER.side = THREE.BackSide;
+  ROAD_UNDER.polygonOffset = false;
+  shared.share('flat:roadUnder', ROAD_UNDER);
   type AccKey = keyof typeof MAT | 'wall' | 'roof' | 'lawn';
   // Buffers that look alike, drawn as one mesh a tile: each mesh is a draw
   // call (two with the sun's shadows), and the road sides' own mesh (see
@@ -4778,7 +4799,7 @@ export async function buildPasirRisCourse(
   // buffers (tileAccs), each by its own name, as before; the pixels are the
   // same: each part keeps its own normals, and the markings their colours.
   const UPRIGHT = new Set<AccKey>(['deck', 'lawnWall', 'rail', 'kerbSide', 'kerbFoot']);
-  const MARK_MAT = flatMat(0xffffff, -5);
+  const MARK_MAT = topMat(flatMat(0xffffff, -5));
   MARK_MAT.vertexColors = true;
   // (Shared, as MAT's are: a tile's record names it rather than carrying it.)
   shared.share('flat:mark', MARK_MAT);
@@ -4796,32 +4817,45 @@ export async function buildPasirRisCourse(
     const matOf = (k: AccKey) => MAT[k as keyof typeof MAT];
     if (parts.length === 1) return accMesh(parts[0][1], matOf(parts[0][0]), kit, UPRIGHT.has(parts[0][0]));
     const tint = new Set(parts.map(([k]) => matOf(k).color.getHex())).size > 1;
+    const mat = tint ? MARK_MAT : matOf(parts[0][0]);
+    // (A part drawn from both sides on its own, in a mesh drawn from one
+    // side, the kerb's top: its faces given again the other way round, on
+    // their own corners with the normals turned, as the two sides are lit
+    // drawn both ways. A kerb's side seen from the island stood open.)
+    const twice = (k: AccKey) => mat.side === THREE.FrontSide && matOf(k).side !== THREE.FrontSide;
     let nv = 0, ni = 0;
-    for (const [, a] of parts) (nv += a.pos.length / 3), (ni += a.idx.length);
+    for (const [k, a] of parts) (nv += (a.pos.length / 3) * (twice(k) ? 2 : 1)), (ni += a.idx.length * (twice(k) ? 2 : 1));
     const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), nrm = new Float32Array(nv * 3);
     const col = tint ? new Float32Array(nv * 3) : null;
     const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
     let v = 0, i = 0;
     for (const [k, a] of parts) {
-      pos.set(a.pos, v * 3);
-      uv.set(a.uv, v * 2);
       const n = a.pos.length / 3;
-      if (UPRIGHT.has(k)) {
-        // (Lit as walls, as accMesh lights them: the part's normals alone.)
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3));
-        g.setIndex(a.idx);
-        g.computeVertexNormals();
-        nrm.set(g.getAttribute('normal').array as Float32Array, v * 3);
-        g.dispose();
-      } else for (let q = 0; q < n; q++) nrm[(v + q) * 3 + 1] = 1;
-      if (col) {
-        const c = matOf(k).color;
-        for (let q = 0; q < n; q++) col.set([c.r, c.g, c.b], (v + q) * 3);
+      for (const back of twice(k) ? [false, true] : [false]) {
+        pos.set(a.pos, v * 3);
+        uv.set(a.uv, v * 2);
+        if (UPRIGHT.has(k)) {
+          // (Lit as walls, as accMesh lights them: the part's normals alone.)
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3));
+          g.setIndex(a.idx);
+          g.computeVertexNormals();
+          const N = g.getAttribute('normal').array as Float32Array;
+          for (let q = 0; q < N.length; q++) nrm[v * 3 + q] = back ? -N[q] : N[q];
+          g.dispose();
+        } else for (let q = 0; q < n; q++) nrm[(v + q) * 3 + 1] = back ? -1 : 1;
+        if (col) {
+          const c = matOf(k).color;
+          for (let q = 0; q < n; q++) col.set([c.r, c.g, c.b], (v + q) * 3);
+        }
+        for (let q = 0; q < a.idx.length; q += 3) {
+          idx[i + q] = a.idx[q] + v;
+          idx[i + q + 1] = a.idx[q + (back ? 2 : 1)] + v;
+          idx[i + q + 2] = a.idx[q + (back ? 1 : 2)] + v;
+        }
+        v += n;
+        i += a.idx.length;
       }
-      for (let q = 0; q < a.idx.length; q++) idx[i + q] = a.idx[q] + v;
-      v += n;
-      i += a.idx.length;
     }
     const g = kit.own(new THREE.BufferGeometry());
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -4830,7 +4864,7 @@ export async function buildPasirRisCourse(
     if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, tint ? MARK_MAT : matOf(parts[0][0]));
+    const m = new THREE.Mesh(g, mat);
     m.receiveShadow = true;
     kit.add(m);
   };
@@ -4865,7 +4899,12 @@ export async function buildPasirRisCourse(
         continue;
       }
       if (key !== 'wall' && key !== 'roof') {
-        accMesh(acc, MAT[key], kit, UPRIGHT.has(key));
+        const g = accMesh(acc, MAT[key], kit, UPRIGHT.has(key));
+        if (g && key === 'road' && WALL_LINE_FIX) {
+          const m = new THREE.Mesh(g, ROAD_UNDER);
+          m.receiveShadow = true;
+          kit.add(m);
+        }
         cost(`mesh: ${key}`, '', t0);
         continue;
       }
