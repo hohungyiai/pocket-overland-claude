@@ -1023,7 +1023,9 @@ export async function buildPasirRisCourse(
   const LOW_SPAN = 6.3;
   /** Expressway ramps kept at RAMP_GRADE: see lift. */
   const rgKeep = new Uint8Array(edges.length);
-  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && !rgKeep[i] && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
+  /** Expressway ramps kept at RAMP_GRADE: see heightSolve (kept between lifts). */
+  const rgHold = new Uint8Array(edges.length);
+  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && !rgKeep[i] && !rgHold[i] && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
   // (How far apart in height two roads may stand and still be paved across
   // where they part: 25 cm on redrawn maps, whose kerbs and walls stand
   // between roads further apart (feedback 9); 0.8 m on today's map, which
@@ -1571,6 +1573,8 @@ export async function buildPasirRisCourse(
   // metre or so along the road, none until the step has run, none with
   // ?heights=old.)
   let relDelta: (Float32Array | undefined)[] | null = null;
+  /** How far each road the new heights reshape stands from today's, at most (m): 0 where they leave it as today. */
+  let heightMoved: Float32Array | null = null;
   const relAlong = (i: number, s: number): number => {
     const r = relAlong0(i, s);
     const D = relDelta?.[i];
@@ -2058,7 +2062,7 @@ export async function buildPasirRisCourse(
     const t0 = performance.now();
     /** Where the ground beside a road on the ground stops being held flat at its height: 0.35 m kerb pad and groundAt's SEAL, 6 m (SEAL itself is set later). */
     const TOUCH_FLAT = 0.35 + 6;
-    /** How far apart two roads still hold each other's height: the seal's reach, 2 m past the flat, and a little. */
+    /** How far past a road on the ground its seal still holds the ground down: 2 m past the flat, and a little. */
     const TOUCH_REACH = TOUCH_FLAT + 2.5;
     const MAINR = /^(motorway|trunk)$/;
     const LINKR = /_link$/;
@@ -2173,6 +2177,55 @@ export async function buildPasirRisCourse(
       edges.forEach((_, i) => isDeck[i] && relToday.set(i, Float64Array.from(ECUM[i], (s) => relAlong0(i, s))));
       rgToday = false;
       again();
+      // An expressway's ramp kept at today's grade where at 4% it would
+      // stand higher over a road on the ground beside it than today, more
+      // than the ground's seal lets a bank rise between them: that road
+      // stays as it is, the ground beside it held flat to the ramp's edge.
+      // (At 4% the TPE began its climb to the Tampines Viaduct earlier,
+      // up to 1.4 m over its slip road 6-8 m off, level with it today: a
+      // grey wall with a ragged foot where today's map has grass,
+      // 1340.3,617.5 to 1368.6,645.6, the user's K5. Held to that road's
+      // height instead, the expressways bent wherever roads ran so.)
+      let held = 0;
+      for (let q = 0; q < N; q += 2) {
+        const i = AT[q].i;
+        if (rgHold[i] || elevated[i] || isDeck[i] || rg(i) >= RAMP_GRADE || T[q] - TD[q] < 0.3) continue;
+        const [x, z] = along(i, true, (AT[q].k / AT[q].n) * ELEN[i]);
+        let hit = false;
+        roads.each(x, z, EHALF[i] + TOUCH_REACH + 6, (o, seg, u, dd) => {
+          if (hit || o === i || elevated[o] || sampleOf[o]) return;
+          const gap = dd - EHALF[i] - halfNear(o, seg, u);
+          if (gap < 1 || gap > TOUCH_REACH) return;
+          const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
+          const top = yOld(o, so) + Math.max(0, gap - TOUCH_FLAT);
+          if (T[q] - top > Math.max(0, TD[q] - top) + 0.3) hit = true;
+        });
+        if (!hit) continue;
+        rgHold[i] = 1;
+        held++;
+        // (And the other carriageway beside it, the same road's: held alone,
+        // the TPE's two stood 0.75 m apart across the grass between them, a
+        // grey face along it, 1378.3,635.5.)
+        roads.each(x, z, 25, (o) => {
+          if (!rgHold[o] && sampleOf[o] && !elevated[o] && !isDeck[o] && edges[o].name && edges[o].name === edges[i].name && rg(o) < RAMP_GRADE) (rgHold[o] = 1), held++;
+        });
+      }
+      if (held) {
+        again();
+        for (let q = 0; q < N; q++) {
+          const { i, k, n } = AT[q];
+          const s = (k / n) * ELEN[i];
+          const y = yOld(i, s);
+          T[q] = Y[q] = y;
+          const [x, z] = along(i, true, s);
+          if (!elevated[i] && !isDeck[i]) LO[q] = Math.min(y, roadBase(i, s, x, z));
+          if (isDeck[i]) {
+            const g = baseAt(x, z) + LOW_SPAN;
+            LO[q] = y >= g ? g : -Infinity;
+          }
+        }
+        for (const e of also) e.t = yOld(e.i, (e.k / e.n) * ELEN[e.i]);
+      }
     }
     const idxAt = (o: number, so: number) => {
       const S = sampleOf[o]!;
@@ -2267,14 +2320,12 @@ export async function buildPasirRisCourse(
       // Touching another road (a slip road's taper along the road it
       // joins): held where they touch, to 1 m apart (the widths being
       // rough), easing away as they part to 4 m; where they were level.
-      // (Stage 3: on to TOUCH_REACH, where the ground between them is the
-      // lower road's flat seal: see wt below.)
       const [x, z] = along(i, true, s);
       let near = -1, best = Infinity, nso = 0;
-      roads.each(x, z, EHALF[i] + TOUCH_REACH + 6, (o, seg, u, dd) => {
+      roads.each(x, z, EHALF[i] + 8, (o, seg, u, dd) => {
         if (o === i) return;
         const gap = dd - EHALF[i] - halfNear(o, seg, u);
-        if (gap > TOUCH_REACH || gap >= best) return;
+        if (gap > 4 || gap >= best) return;
         const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
         if (Math.abs(TD[q] - yOld(o, so)) > 0.5) return;
         best = gap;
@@ -2290,13 +2341,7 @@ export async function buildPasirRisCourse(
         // from 1 m, the TPE stood 3-5 cm off its today's height beside the
         // slip road along the nose's paved tip, which tilted it past 1 in
         // 20 across and turned it to grass, 1650,1068.)
-        // (Further apart, up to the reach of the ground's seal beside the
-        // lower road, SEAL m flat then 1:1 (see groundAt): held as near as
-        // that slope lets a bank rise between them, 1:2 past the flat. Not
-        // held at all past 4 m, the TPE climbing earlier stood 1.4 m over a
-        // road 6 m off that was level with it today, and no bank fitted: a
-        // grey wall with a ragged foot along it, 1340.3,617.5.)
-        const wt = best <= 4 ? Math.max(0, best - 2.5) * 0.05 : 0.075 + Math.max(0, best - TOUCH_FLAT) * 0.5;
+        const wt = Math.max(0, best - 2.5) * 0.05;
         // (Kept as they were on today's map, not as the 4% ramps would
         // have them: the TPE's approach, climbing at 4% from further back,
         // stood up to 0.9 m over the slip road it ran beside 0.1 m under
@@ -2316,24 +2361,6 @@ export async function buildPasirRisCourse(
           const key = Math.min(q, qo) * N + Math.max(q, qo);
           if ((mine(i, near) || best <= 0.5) && !touchTied.has(key)) (touchTied.add(key), TA.push(q), TB.push(qo), TW.push(wt));
         }
-      }
-      // Beside a lower road on the ground, within the reach of its seal: no
-      // higher over it than today, unless the seal's 1:1 slope lets a bank
-      // rise to meet it. (The TPE climbing earlier stood 0.9 m higher over a
-      // road 8 m off that was 1.9 m under it today: its wall half as tall
-      // again, on the seal's slope as it rose and fell along it, 1368.6,645.6.)
-      if (!elevated[i] && !isDeck[i]) {
-        let cap = Infinity;
-        roads.each(x, z, EHALF[i] + TOUCH_REACH + 6, (o, seg, u, dd) => {
-          if (o === i || elevated[o]) return;
-          const gap = dd - EHALF[i] - halfNear(o, seg, u);
-          if (gap < 1 || gap > TOUCH_REACH) return;
-          const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
-          const yo = yOld(o, so);
-          if (TD[q] - yo <= 0.5) return;
-          cap = Math.min(cap, Math.max(TD[q], yo + Math.max(0, gap - TOUCH_FLAT)) + 0.075);
-        });
-        if (cap < Infinity) (FQ.push(q), FW.push(1000), FT.push(cap - 1000));
       }
       // Headroom: over or under a road it crosses, it keeps at least the
       // room it had, less half of what it had to spare over 6 m, where the
@@ -2498,6 +2525,8 @@ export async function buildPasirRisCourse(
     }
     for (const e of also) (delta[e.i] ??= new Float32Array(e.n + 1))[e.k] = ys[e.q] - e.t;
     relDelta = delta;
+    heightMoved = new Float32Array(edges.length);
+    for (let q = 0; q < N; q++) heightMoved[AT[q].i] = Math.max(heightMoved[AT[q].i], Math.abs(ys[q] - TD[q]));
     return { chains: chains.length, runs: chains.map((r) => r.map((it) => [it.i, it.fwd ? 1 : 0])), samples: N, ties: ta.length, holds: fq.length, rooms: sa.length, unmet, iters, runIters, msBuild: +tBuild.toFixed(0), ms: +(performance.now() - t0).toFixed(0) };
   })();
   // (The roads on the ground at its own level, apart from the raised ones
@@ -3080,6 +3109,21 @@ export async function buildPasirRisCourse(
    * squares meet at the same points, so no crack between them.)
    */
   const GRID_M = 2;
+  /**
+   * Is a junction's paving drawn the new heights' way: does a road through it
+   * stand over 2 cm from today's height? (Map-wide, at junctions whose roads
+   * the new heights leave as they are, the paving drawn in squares stood 1-4
+   * mm off today's, and the through road's yellow line, laid as today, lay
+   * under it across 9-13 of its samples: Tampines Avenue 8 / Street 86,
+   * -1705.1,1303.5.)
+   */
+  const jNewOf = new Map<number, boolean>();
+  const jNew = (id: number) => {
+    if (!HEIGHTS_NEW) return false;
+    let v = jNewOf.get(id);
+    if (v === undefined) jNewOf.set(id, (v = JPOLY[id].mouths.some((m) => (heightMoved?.[m.line] ?? 0) > 0.02)));
+    return v;
+  };
   const jMeshOf = new Map<number, { P: XZ[]; Y: number[]; T: number[]; cells: Map<number, number[]> } | null>();
   const jMesh = (id: number) => {
     let M = jMeshOf.get(id);
@@ -3094,7 +3138,7 @@ export async function buildPasirRisCourse(
       const [cx, cz] = JPOLY[id].centre;
       return JPOLY[id].ring.some((p) => Math.hypot(p[0] - cx, p[1] - cz) > 6);
     };
-    if (oneLine && ((JPOLY[id] as { closed?: boolean }).closed || (HEIGHTS_NEW && big()))) {
+    if (oneLine && ((JPOLY[id] as { closed?: boolean }).closed || (jNew(id) && big()))) {
       const ring = JPOLY[id].ring;
       const P: XZ[] = [], Y: number[] = [], T: number[] = [];
       const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
@@ -3127,7 +3171,7 @@ export async function buildPasirRisCourse(
       // height 0.3 m from the outline's, a crease at 45 degrees: a dark
       // line across the paving and the ground showing between it and the
       // kerb, 1768.1,2113.6.)
-      if (HEIGHTS_NEW && !(JPOLY[id] as { closed?: boolean }).closed) {
+      if (jNew(id) && !(JPOLY[id] as { closed?: boolean }).closed) {
         const ms = JPOLY[id].mouths;
         const key = (p: XZ) => `${Math.round(p[0] * 1000)},${Math.round(p[1] * 1000)}`;
         const grp = new Map<string, number[]>();
@@ -3253,7 +3297,7 @@ export async function buildPasirRisCourse(
       // mouth in, and counted twice, the paving sank up to 7 cm under the
       // TPE running through it, its edge line floating, 1675.7,1105.6.)
       let yq = y, qx = m.q[0], qz = m.q[1], gq = gm;
-      if (HEIGHTS_NEW && y === y) {
+      if (jNew(id) && y === y) {
         yq = lineIn(m.line, m.end, x, z, y);
         if (lineAt[0] === lineAt[0]) (qx = lineAt[0]), (qz = lineAt[1]), (gq = dropAt(qx, qz));
       }
