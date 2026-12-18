@@ -2196,7 +2196,8 @@ export async function buildPasirRisCourse(
     // every round of the projections holds as firmly as 1 in the end.)
     const TA: number[] = [], TB: number[] = [], TW: number[] = [];
     const touchTied = new Set<number>();
-    const lying = new Map<number, number>();
+    /** Roads lying on this one (gap 0 or less): where on each it lies nearest, and how far. */
+    const lying = new Map<number, { so: number; dd: number }>();
     const FQ: number[] = [], FW: number[] = [], FT: number[] = [];
     const SA: number[] = [], SB: number[] = [], SN: number[] = [];
     // (Each pair once: from the road that gives way more, or the later.)
@@ -2284,16 +2285,19 @@ export async function buildPasirRisCourse(
       // too: tied to its nearest alone, the Tampines Viaduct's end, lying
       // on both its next piece and Upper Changi Road East's deck, followed
       // the one and stood 12 cm under the other, a lip across the lane,
-      // 1847.4,1919.9.)
+      // 1847.4,1919.9. Not a piece of the same road, the next piece running
+      // on or its other carriageway: their own joints and pairing hold
+      // those, and held level as well, measured metres apart along a
+      // slope, Upper Changi Road East was bent 6.8 cm at 1873.3,1805.4 and
+      // the bench's roads went 3 samples past their slope limits. Each
+      // road read where it lies nearest.)
       lying.clear();
       roads.each(x, z, EHALF[i] + 8, (o, seg, u, dd) => {
         if (o === i) return;
         const gap = dd - EHALF[i] - halfNear(o, seg, u);
         if (gap > 4) return;
-        if (gap <= 0 && !lying.has(o)) {
-          const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
-          if (Math.abs(TD[q] - yOld(o, so)) < 0.05) lying.set(o, so);
-        }
+        const was = gap <= 0 ? lying.get(o) : undefined;
+        if (gap <= 0 && (!was || dd < was.dd)) lying.set(o, { so: ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u, dd });
         if (gap >= best) return;
         const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
         if (Math.abs(TD[q] - yOld(o, so)) > 0.5) return;
@@ -2331,8 +2335,8 @@ export async function buildPasirRisCourse(
           if ((mine(i, near) || best <= 0.5) && !touchTied.has(key)) (touchTied.add(key), TA.push(q), TB.push(qo), TW.push(wt));
         }
       }
-      for (const [o, so] of lying) {
-        if (o === near) continue;
+      for (const [o, { so }] of lying) {
+        if (o === near || (edges[o].name && edges[o].name === edges[i].name) || Math.abs(TD[q] - yOld(o, so)) >= 0.05) continue;
         if (!sampleOf[o]) (FQ.push(q), FW.push(0), FT.push(TD[q]));
         else {
           const qo = idxAt(o, so);
