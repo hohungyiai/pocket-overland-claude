@@ -12366,8 +12366,42 @@ export async function buildPasirRisCourse(
       };
       // (Along each kerb's whole run, its pieces' points in order: a face
       // to each piece alone left a slit at every bend between them, 1103,1960.)
+      // (And on across the end of a run into the run that carries on from
+      // it, starting where it ends: a tile ends its runs where its own
+      // pieces do, and where the lawn had no point at the shared end the
+      // face stopped at each run's last point either side. Under the new
+      // heights the slip road beside the TPE nose's island stands 0.8 m
+      // under its lawn, and the ground under the lawn showed through the
+      // 0.65 m between, from the slip road, 1364.0,599.5 to 1364.46,600.0.
+      // As one run, from the one it carries on from, its points numbered on.)
+      const chain = new Map<number, [number, number]>();
+      if (HEIGHTS_NEW) {
+        const key = (p: XZ) => `${Math.round(p[0] * 100)},${Math.round(p[1] * 100)}`;
+        const used = [...new Set(edges.map((E) => E[8]))];
+        const startAt = new Map<string, number>();
+        for (const ri of used) startAt.set(key(KR[ri].E[0]), ri);
+        const next = new Map<number, number>(), hasPrev = new Set<number>();
+        for (const ri of used) {
+          const o = startAt.get(key(KR[ri].E[KR[ri].E.length - 1]));
+          if (o !== undefined && o !== ri && !hasPrev.has(o)) next.set(ri, o), hasPrev.add(o);
+        }
+        // (From each run nothing carries on into first; then any ring of runs left, from any of them.)
+        for (const pass of [0, 1])
+          for (const ri of used) {
+            if (chain.has(ri) || (pass === 0 && hasPrev.has(ri))) continue;
+            let at: number | undefined = ri, off = 0;
+            while (at !== undefined && !chain.has(at)) {
+              chain.set(at, [ri, off]);
+              off += KR[at].E.length - 1;
+              at = next.get(at);
+            }
+          }
+      }
       const byRun = new Map<number, [number, number, number][]>();
-      for (const [e, u, i] of onEdge) (byRun.get(edges[e][8]) ?? byRun.set(edges[e][8], []).get(edges[e][8])!).push([edges[e][9] + u, i, e]);
+      for (const [e, u, i] of onEdge) {
+        const [root, off] = chain.get(edges[e][8]) ?? [edges[e][8], 0];
+        (byRun.get(root) ?? byRun.set(root, []).get(root)!).push([off + edges[e][9] + u, i, e]);
+      }
       for (const L of byRun.values()) {
         if (L.length < 2) continue;
         L.sort((p, q) => p[0] - q[0]);
@@ -16862,7 +16896,13 @@ export async function buildPasirRisCourse(
       // Along a hill it falls with the road, as every kerb does; grass
       // there brought back 5 slivers, nose 404 at 868.7,1733.4.)
       const across = (r: number) => Math.abs(midY(r, 0) - midY(r, 1)) / Math.max(0.05, X[r].m);
-      const lawn = Math.min(a.m, b.m) >= 0.5 && (Math.min(a.w, b.w) >= 1.5 || Math.max(across(q), across(q + 1)) > 0.05);
+      // (And where it is lifted, its grass held up level with the higher
+      // kerb as the old island's is, see liftY: level across, it was paved
+      // to the seam from 0.5 m wide, a pale band ending square against the
+      // old island's grass, where today the grass starts round in the
+      // narrow island, 1360.3,595.3. Grass from 0.5 m wide there, as where
+      // it is a bank.)
+      const lawn = Math.min(a.m, b.m) >= 0.5 && (Math.min(a.w, b.w) >= 1.5 || Math.max(across(q), across(q + 1)) > 0.05 || (lifted && seamLawn[3] === seamLawn[3]));
       // (Spans within the bend in eight strips.)
       const K = sE - a.s < BEND ? 8 : 1;
       const pt = (t: number, g: number): XZ => [lerp(lerp(a.QH[0], a.QL[0], g), lerp(b.QH[0], b.QL[0], g), t), lerp(lerp(a.QH[1], a.QL[1], g), lerp(b.QH[1], b.QL[1], g), t)];
