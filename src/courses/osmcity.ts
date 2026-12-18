@@ -2196,6 +2196,7 @@ export async function buildPasirRisCourse(
     // every round of the projections holds as firmly as 1 in the end.)
     const TA: number[] = [], TB: number[] = [], TW: number[] = [];
     const touchTied = new Set<number>();
+    const lying = new Map<number, number>();
     const FQ: number[] = [], FW: number[] = [], FT: number[] = [];
     const SA: number[] = [], SB: number[] = [], SN: number[] = [];
     // (Each pair once: from the road that gives way more, or the later.)
@@ -2279,10 +2280,21 @@ export async function buildPasirRisCourse(
       // rough), easing away as they part to 4 m; where they were level.
       const [x, z] = along(i, true, s);
       let near = -1, best = Infinity, nso = 0;
+      // (And every other road lying on it, level with it today, held level
+      // too: tied to its nearest alone, the Tampines Viaduct's end, lying
+      // on both its next piece and Upper Changi Road East's deck, followed
+      // the one and stood 12 cm under the other, a lip across the lane,
+      // 1847.4,1919.9.)
+      lying.clear();
       roads.each(x, z, EHALF[i] + 8, (o, seg, u, dd) => {
         if (o === i) return;
         const gap = dd - EHALF[i] - halfNear(o, seg, u);
-        if (gap > 4 || gap >= best) return;
+        if (gap > 4) return;
+        if (gap <= 0 && !lying.has(o)) {
+          const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
+          if (Math.abs(TD[q] - yOld(o, so)) < 0.05) lying.set(o, so);
+        }
+        if (gap >= best) return;
         const so = ECUM[o][seg] + (ECUM[o][Math.min(ECUM[o].length - 1, seg + 1)] - ECUM[o][seg]) * u;
         if (Math.abs(TD[q] - yOld(o, so)) > 0.5) return;
         best = gap;
@@ -2317,6 +2329,15 @@ export async function buildPasirRisCourse(
           const qo = idxAt(near, nso);
           const key = Math.min(q, qo) * N + Math.max(q, qo);
           if ((mine(i, near) || best <= 0.5) && !touchTied.has(key)) (touchTied.add(key), TA.push(q), TB.push(qo), TW.push(wt));
+        }
+      }
+      for (const [o, so] of lying) {
+        if (o === near) continue;
+        if (!sampleOf[o]) (FQ.push(q), FW.push(0), FT.push(TD[q]));
+        else {
+          const qo = idxAt(o, so);
+          const key = Math.min(q, qo) * N + Math.max(q, qo);
+          if (!touchTied.has(key)) (touchTied.add(key), TA.push(q), TB.push(qo), TW.push(0));
         }
       }
       // Headroom: over or under a road it crosses, it keeps at least the
