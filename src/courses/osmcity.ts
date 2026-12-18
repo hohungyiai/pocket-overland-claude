@@ -16411,8 +16411,12 @@ export async function buildPasirRisCourse(
       if (w < 0.6) continue;
       const u: XZ = [(PH[0] - PL[0]) / w, (PH[1] - PL[1]) / w];
       const yl = (lowA ? R[q].ya : R[q].yb) + ROAD_LIFT, yh = S.X[q].y + ROAD_LIFT;
+      // (Or within 6 cm of it: where the old island begins past a gore
+      // whose roads part in height, its kerb lay in pieces with cracks a
+      // few millimetres wide between them, 1340.0,576.3 under the new
+      // heights, and the nose fell back for a crack.)
       for (const [o, y] of [[0.25, yl], [w / 2, (yl + yh) / 2], [w - 0.25, yh]])
-        if (!oldAt(PL[0] + u[0] * o, PL[1] + u[1] * o, y)) return ((noseWhy = `not where the old island stood at ${(PL[0] + u[0] * o).toFixed(1)},${(PL[1] + u[1] * o).toFixed(1)}`), null);
+        if (![[0, 0], [0.06, 0], [-0.06, 0], [0, 0.06], [0, -0.06]].some(([dx, dz]) => oldAt(PL[0] + u[0] * o + dx, PL[1] + u[1] * o + dz, y))) return ((noseWhy = `not where the old island stood at ${(PL[0] + u[0] * o).toFixed(1)},${(PL[1] + u[1] * o).toFixed(1)}`), null);
     }
     const across = (q: number) => S.X[q];
     const rows0 = R.slice(ic, ie + 1).map((r, q) => {
@@ -16714,7 +16718,31 @@ export async function buildPasirRisCourse(
     // flat top at the lower one's height with a wall up to the higher read
     // as a step in the grass against the old island's slope at the seam,
     // 1813.0,2043.3.)
-    const baseY = (q: number, f: number) => (level ? lerp(X[q].TH, X[q].TL, f) : X[q].TL);
+    // (Lifted where the old island's grass meets the higher kerb at its
+    // top at the seam: a lawn kerb, not one over a drop. Between two lawn
+    // kerbs the lawn sheet runs evenly across from the higher kerb's top,
+    // and where the two are too close for a 1 in 2 bank it lifts the lower
+    // one's edge toward the higher's, the lower road its own wall up to it,
+    // rule B3 (see the sheet's lawn kerbs); the nose's grass the same, by
+    // the same rule, row by row. Under the new heights the slip road to
+    // Tampines Viaduct climbs earlier and stands 0.25 to 0.75 m under the
+    // TPE along nose 149, and the old grass there stood 0.69 m over the
+    // nose's at the seam, 1360.5,595.0; 18 cm at noses 39 and 85,
+    // 2126.7,2257.8 and 880.5,2055.4: each fell back to the old pieces.
+    // On a level nose too, 39 and 85: the lower kerb's edge lifted toward
+    // the higher's. Only where the grass as it was would stand 10 cm off
+    // the old grass at the seam, as today's noses never do.)
+    const liftAt = (q: number) => {
+      const d = -Math.abs(X[q].TL - X[q].TH);
+      return smoothstep(-2 * d + 1.1, -2 * d + 0.1, X[q].m);
+    };
+    const liftY = (q: number, f: number) => {
+      const { TL, TH } = X[q];
+      return TL < TH ? lerp(TH, lerp(TL, TH, liftAt(q)), f) : lerp(lerp(TH, TL, liftAt(q)), TL, f);
+    };
+    const baseY0 = (q: number, f: number) => (level ? lerp(X[q].TH, X[q].TL, f) : X[q].TL);
+    const lifted = [0, FS.length - 1].some((i) => seamLawn[i] - baseY0(n - 1, FS[i]) > 0.1) && [0, FS.length - 1].every((i) => Math.abs(seamLawn[i] - liftY(n - 1, FS[i])) < 0.1);
+    const baseY = (q: number, f: number) => (lifted ? liftY(q, f) : baseY0(q, f));
     // (Eased onto the old grass over the last 6 m by its height over the
     // top at the seam, not by its height: on a slope the old grass's one
     // height pulled the rows before it 10 cm under their kerbs, 1816.0,2041.2.
@@ -16871,6 +16899,8 @@ export async function buildPasirRisCourse(
         }
         // (The lower kerb's inner face, where the grass lies under it.)
         face('kerbSide', pt(t0, 1), pt(t1, 1), yt(t0, 1) - 0.01, lerp(a.TL, b.TL, t0), yt(t1, 1) - 0.01, lerp(a.TL, b.TL, t1));
+        // (Lifted: the lower road's own wall from its kerb's top up to the grass.)
+        if (lifted) face('lawnWall', pt(t0, 1), pt(t1, 1), lerp(a.TL, b.TL, t0) - 0.01, Math.max(yt(t0, 1), lerp(a.TL, b.TL, t0) - 0.01), lerp(a.TL, b.TL, t1) - 0.01, Math.max(yt(t1, 1), lerp(a.TL, b.TL, t1) - 0.01), true);
       }
       // The higher road's wall, from the island's top to its kerb, and its parapet.
       // (Down to the ground under the island, as the road's own wall beyond
@@ -16882,10 +16912,12 @@ export async function buildPasirRisCourse(
       // stubs by the wall-end check's reading, 0.3 to 0.44 m over the
       // ground beneath, -210.4,2712.6 and 8 more. Rule S3 asks a wall only
       // where it stands over the kerb.)
-      if (a.FT - midY(q, 0) < 0.02 && b.FT - midY(q + 1, 0) < 0.02) continue;
-      face('deck', a.QH, b.QH, foot(a, q), a.FT, foot(b, q + 1), b.FT);
+      // (Lifted: its parapet by its drop to the grass, not to the lower road.)
+      const ftA = lifted ? Math.max(a.TH, a.yh + parapetTop(a.TH - 0.03 - midY(q, 0))) : a.FT, ftB = lifted ? Math.max(b.TH, b.yh + parapetTop(b.TH - 0.03 - midY(q + 1, 0))) : b.FT;
+      if (ftA - midY(q, 0) < 0.02 && ftB - midY(q + 1, 0) < 0.02) continue;
+      face('deck', a.QH, b.QH, foot(a, q), ftA, foot(b, q + 1), ftB);
       // (Its collider from the island's top up: see noseOver.)
-      face('deck', a.QH, b.QH, midY(q, 0) - 0.02, a.FT, midY(q + 1, 0) - 0.02, b.FT, true, true);
+      face('deck', a.QH, b.QH, midY(q, 0) - 0.02, ftA, midY(q + 1, 0) - 0.02, ftB, true, true);
     }
     // The yellow line, 0.35 m out from the island all round.
     const line: [number, number, number][] = [];
