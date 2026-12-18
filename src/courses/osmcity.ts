@@ -16800,12 +16800,25 @@ export async function buildPasirRisCourse(
       const over = seamLawn[i] - baseY(n - 1, FS[i]);
       if (over > 0.1) return ((noseWhy = `old grass ${over.toFixed(3)} over its kerb at the seam`), null);
     }
+    // (Lifted, its edges never under the kerb beside them: the old grass
+    // at the seam stands up to 10 cm under the lifted edge there, and
+    // eased down by that the rows 2 to 4 m before it, lifted only a
+    // little, lay up to 2.7 cm under the lower kerb, nose 300 at
+    // -2678.5,-2350.3. Unlifted, as today: today's noses never are.)
+    // (And its lifted edge, over the lower kerb's own face, eased up as
+    // well as down onto the old grass, as the middle is: held down, it
+    // met the old island's lifted edge with a step of 3 cm at the seam,
+    // nose 85 at 880.6,2055.9. The edge by the higher kerb holds to its top.)
+    const edgeFloor = (q: number, f: number) => (f === 0 ? X[q].TH : X[q].TL);
+    const lowF = X[n - 1].TL < X[n - 1].TH ? 1 : 0;
+    const free = (f: number) => (f > 0 && f < 1) || (lifted && f === lowF);
     const midY = (q: number, f: number) => {
       const old = seamLawn[FS.indexOf(f)];
       const y = baseY(q, f);
       if (old !== old) return y;
       const off = old - baseY(n - 1, f);
-      return y + smoothstep(sE - 6, sE, X[q].s) * (f > 0 && f < 1 ? Math.min(off, 0.5) : Math.min(off, 0));
+      const v = y + smoothstep(sE - 6, sE, X[q].s) * (free(f) ? Math.min(off, 0.5) : Math.min(off, 0));
+      return !lifted || (f > 0 && f < 1) ? v : Math.max(v, edgeFloor(q, f));
     };
     // (And its slope at the seam onto the old one's, over the last 3 m in
     // short strips: an old island's grass falling 35% past the seam met the
@@ -16819,7 +16832,7 @@ export async function buildPasirRisCourse(
       const i = FS.indexOf(f), g0 = seamSlope[i], u = sE - s;
       if (!(g0 === g0) || seamLawn[i] !== seamLawn[i] || u >= BEND || BEND <= 0) return 0;
       const b = (g0 - (midY(n - 1, f) - midY(n - 2, f)) / (X[n - 1].s - X[n - 2].s)) * -u * (1 - u / BEND) ** 2;
-      return f > 0 && f < 1 ? b : Math.min(b, 0);
+      return free(f) ? b : Math.min(b, 0);
     };
     // (Where the old grass falls away steeply past the seam, matching its
     // slope raised a mound in the new grass: 8 to 13 cm over the kerbs
@@ -16915,7 +16928,10 @@ export async function buildPasirRisCourse(
       // (Spans within the bend in eight strips.)
       const K = sE - a.s < BEND ? 8 : 1;
       const pt = (t: number, g: number): XZ => [lerp(lerp(a.QH[0], a.QL[0], g), lerp(b.QH[0], b.QL[0], g), t), lerp(lerp(a.QH[1], a.QL[1], g), lerp(b.QH[1], b.QL[1], g), t)];
-      const yt = (t: number, g: number) => lerp(midY(q, g), midY(q + 1, g), t) + bendAt(lerp(a.s, b.s, t), g);
+      const yt = (t: number, g: number) => {
+        const v = lerp(midY(q, g), midY(q + 1, g), t) + bendAt(lerp(a.s, b.s, t), g);
+        return !lifted || (g > 0 && g < 1) ? v : Math.max(v, lerp(edgeFloor(q, g), edgeFloor(q + 1, g), t));
+      };
       // (Where the grass begins it ends round, its edge following the
       // kerbs' curve, not cut square across: the reviewer's ask on 5 Dec.
       // ts(g): how far along this span, at g across, the paving gives way.)
