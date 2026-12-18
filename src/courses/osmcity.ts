@@ -11460,7 +11460,16 @@ export async function buildPasirRisCourse(
           // below. Sloped there 1 in 2 instead, a strip 10 to 30 cm wide
           // between a slip road's kerb and the road beside it was turned
           // from the light, dark, at 1335,571.6.)
-          if (d < 0 && fk) S[n + 2] = lerp(S[n + 2], tf, smoothstep(-2 * d + 1.1, -2 * d + 0.1, best));
+          // (Only across a narrow island, up to 3 m, easing out by 4 m: a
+          // bank too steep for 1 in 2 between kerbs further apart is the
+          // ground's, under the higher road's own wall. Taken from a kerb
+          // 6 m higher 11.5 m across a grass bank, under the new heights the
+          // lawn's edge was lifted along 3 m of a kerb and held 1 in 2 from
+          // its neighbours either side, a grey face standing up to 1 m out
+          // of the verge in a peak, 80.6,2768.9, where today the grass
+          // meets the kerb.)
+          const reach = HEIGHTS_NEW ? smoothstep(4, 3, best) : 1;
+          if (d < 0 && fk) S[n + 2] = lerp(S[n + 2], tf, smoothstep(-2 * d + 1.1, -2 * d + 0.1, best) * reach);
           continue;
         }
         svOf.set(n, d === d ? smoothstep(1.5, 0.5, d) : NaN);
