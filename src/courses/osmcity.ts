@@ -1025,7 +1025,10 @@ export async function buildPasirRisCourse(
   const LOW_SPAN = 6.3;
   /** Expressway ramps kept at RAMP_GRADE: see lift. */
   const rgKeep = new Uint8Array(edges.length);
-  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && !rgKeep[i] && /^(motorway|trunk)$/.test(edges[i].cls) ? 0.04 : RAMP_GRADE);
+  // (The class test once per road, not per call: called per sample in the
+  // height solve, the pattern match alone took 0.2 s of start-up.)
+  const rgRoad = edges.map((e) => /^(motorway|trunk)$/.test(e.cls));
+  const rg = (i: number) => (HEIGHTS_NEW && !RG_OFF && !rgToday && !rgKeep[i] && rgRoad[i] ? 0.04 : RAMP_GRADE);
   // (How far apart in height two roads may stand and still be paved across
   // where they part: 25 cm on redrawn maps, whose kerbs and walls stand
   // between roads further apart (feedback 9); 0.8 m on today's map, which
