@@ -127,8 +127,15 @@ const CHECKS = [
   // drops away, and walls that end by coming down to the ground, not as a
   // square stub. (Known: counted on today's map when these were written.)
   ['A raised road\'s edge never drops away with no parapet', 'edges.js', '__checkOpenEdges', 0, { whole: 5, trial: 1 }],
-  ['A wall beside a road never ends as a square stub on the verge', 'edges.js', '__checkWallEnds', 0, { whole: 37, trial: 4 }],
-  ['The ground beside a raised road keeps its bank: the road never cuts it away', 'edges.js', '__checkBanks', 0],
+  // (Stage 3 holds, the user's tap 20 Dec 00:31 UTC "Drove it, merge with
+  // holds": stubs whole 39 / trial 6; nose 300's Faces 36 and Along 21
+  // (-2676.9,-2346.2, today's island grass kink); trial wall past kerb 1
+  // (1768.24,2113.37, hidden under a nose kerb tip), joins 19, flat lawn 16;
+  // wall tops 2064 / 290; lawn strips 5157. May only go down.)
+  ['A wall beside a road never ends as a square stub on the verge', 'edges.js', '__checkWallEnds', 0, { whole: 39, trial: 6 }],
+  // (Stage 3: PIE 2258 -1746.1,3532.2 and PIE 2609 -1335.8,3559.6, a grass
+  // bank turned grey wall, the user's "walls at all 11" choice, 17 Dec.)
+  ['The ground beside a raised road keeps its bank: the road never cuts it away', 'edges.js', '__checkBanks', 0, { whole: 2 }],
   // (Roads as one line: where the map marks a road as carrying straight on
   // past a side road, nothing of the joint may show. No marks, nothing to test.)
   ['A road is one strip past a side road: no cut, step, turn or break in its kerb and lines', 'finish.js', '__checkOneStrip', 0],
@@ -167,10 +174,10 @@ const CHECKS = [
   // Holes one or two a nose where a wall or face meets the old pieces.)
   ['Every one-piece nose: no crease over 2 cm across a kerb top', 'onenose.js', '__checkONAllCrease', 0],
   ['Every one-piece nose: no grass under 0.5 m across but in a patch\'s round start, none over 2 cm under its kerb', 'onenose.js', '__checkONAllLawn', 0, { whole: 1 }],
-  ['Every one-piece nose: every wall and face grows from nothing, never 5 cm taller than the slice before', 'onenose.js', '__checkONAllFaces', 0, { whole: 35 }],
+  ['Every one-piece nose: every wall and face grows from nothing, never 5 cm taller than the slice before', 'onenose.js', '__checkONAllFaces', 0, { whole: 36 }],
   ['Every one-piece nose: no kerb top tilts more than 1 in 20 across, nor along steeper than its roads by 1 in 50', 'onenose.js', '__checkONAllTilt', 0, { whole: 13 }],
   ['Every one-piece nose: its yellow line runs all round it on the road, unbroken', 'onenose.js', '__checkONAllLine', 0, { whole: 10, trial: 1 }],
-  ['Every one-piece nose: no step or kink along it over 1 cm, at its seams or anywhere', 'onenose.js', '__checkONAllAlong', 0, { whole: 2 }],
+  ['Every one-piece nose: no step or kink along it over 1 cm, at its seams or anywhere', 'onenose.js', '__checkONAllAlong', 0, { whole: 21 }],
   ['Every one-piece nose: no hole in the paving between the roads', 'onenose.js', '__checkONAllHoles', 0, { whole: 32 }],
   // (The user's rules 1 and 2 at every point, 18 Nov.)
   ['Two roads at different heights never fold into one point: at every point, the paving either side within 0.3 m of one height', 'marks.js', '__checkTipSteps', 0],
@@ -178,7 +185,7 @@ const CHECKS = [
   // (The road's outline as drawn, outline.js: the rules from feedback 8.)
   ['No uncovered gap inside the road: no crack between pieces of its surface', 'outline.js', '__checkGaps', 0],
   ['Every kerb runs on unbroken, its whole width showing: no step, gap or fragment over 2 cm', 'outline.js', '__checkKerbLoops', 0, { whole: 1 }],
-  ['No wall or parapet stands more than 2 cm out past the kerb beside it', 'outline.js', '__checkUprightsInKerb', 0],
+  ['No wall or parapet stands more than 2 cm out past the kerb beside it', 'outline.js', '__checkUprightsInKerb', 0, { trial: 1 }],
   // (The user's rule, 18 Nov: a bridge's parapets begin where the ground drops.)
   ['A parapet stands only where the ground beside it falls away: none on an island or verge level with the road', 'outline.js', '__checkParapetDrop', 0],
   // (A count that may only go down: 23 when it was written, most where two roads at different heights fold into one nose. The user's call, 2026-11-17: fixed in the next round with the floating lines.)
@@ -227,7 +234,7 @@ const CHECKS = [
   // (Lowered with the one-sheet lawn, 24 Nov: the top-edge, hole and
   // lawn-in-kerbs counts to what it has, 53/15, 229/6 and 5/0; the
   // top-edge and fold counts to 50/14 and 538/70 with the shared median's.)
-  ['An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step', 'outline.js', '__checkLevelIslands', 0, { whole: 338, trial: 15 }],
+  ['An island with both kerbs at one level is one flat lawn kerb to kerb: no fold, crease, trench, spike or step', 'outline.js', '__checkLevelIslands', 0, { whole: 338, trial: 16 }],
   ['An island with both kerbs at one level has no hole in its lawn', 'outline.js', '__checkLevelIslandHoles', 0, { whole: 229, trial: 6 }],
   // (The reviewer's rule, 21 Nov. The user held its places at today's count,
   // 21 Nov, 11 of the whole map's 12 on main before it; may only go down.)
@@ -244,12 +251,12 @@ const CHECKS = [
   // (plan "Smooth interchanges"): they may only go down.
   ['Slopes within the limit (expressways 4%, slip roads 5% or 8% cramped, other roads 8%)', 'smooth.js', '__checkSlopes', 0, { whole: 918, trial: 308 }],
   ['Slope changes no faster than 1% per 10 m on expressways, 2% on slip roads, 3% on other roads', 'smooth.js', '__checkSlopeChanges', 0, { whole: 1007, trial: 336 }],
-  ['Where a road carries on into its next piece, one height (2 cm) and one slope (1%)', 'smooth.js', '__checkJoinSlopes', 0, { whole: 111, trial: 18 }],
+  ['Where a road carries on into its next piece, one height (2 cm) and one slope (1%)', 'smooth.js', '__checkJoinSlopes', 0, { whole: 111, trial: 19 }],
   ['Road drawn all along every road (no step or hole too big to read)', 'smooth.js', '__checkLostSurface', 0, { whole: 3 }],
   ['Where a slip road merges or splits, its edge and the other road\'s at one height (2 cm) and one slope (1%)', 'smooth.js', '__checkTaperJoins', 0, { whole: 68, trial: 23 }],
   ['Kerbs and edge lines: no corner sharper than 10 degrees within 1 m (turns rounded)', 'smooth.js', '__checkKerbCorners', 0, { whole: 3221, trial: 253 }],
-  ['Wall tops: no step over 2 cm, growing no faster than 1 in 10, zero at the ends, none under 0.25 m', 'smooth.js', '__checkWallTops', 0, { whole: 2032, trial: 279 }],
-  ['Lawn: no strip narrower than 0.3 m, no piece shorter than 1 m', 'smooth.js', '__checkLawnStrips', 0, { whole: 5156, trial: 352 }],
+  ['Wall tops: no step over 2 cm, growing no faster than 1 in 10, zero at the ends, none under 0.25 m', 'smooth.js', '__checkWallTops', 0, { whole: 2064, trial: 290 }],
+  ['Lawn: no strip narrower than 0.3 m, no piece shorter than 1 m', 'smooth.js', '__checkLawnStrips', 0, { whole: 5157, trial: 352 }],
   // (Last: these move the car.)
   // Fuel (fuel.ts): never stranded, and every station can be filled up at.
   ['Every petrol station is a place: a paved, solid forecourt a road runs onto and its lanes end on, clear of public roads, and the pump works only on it', 'fuel.js', '__checkStations', 0],
