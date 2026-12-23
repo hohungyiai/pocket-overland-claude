@@ -4947,8 +4947,39 @@ export async function buildPasirRisCourse(
     kit.add(m);
     return g;
   };
+  // A surface's pull towards the eye, so that one laid on another shows
+  // (a line on the road, the road over the ground, the kerb's top over the
+  // island's lawn): the GPU's own pull (polygonOffset's factor) grows with
+  // how nearly edge on a face is seen, without bound. Seen from just over
+  // its height, a raised road's kerb top was pulled metres towards the eye,
+  // through the road's own wall in front of it: a thin pale line along the
+  // new wall at the PIE climb, seen from the road below, 1250.1,1877.8,
+  // eye 0.8 m (as the road's lines through the TPE's parapet, 1822.3,1416.6,
+  // eye 4.0-4.8 m). Here each vertex is drawn nearer the eye along its line
+  // of sight instead: a mm for each step of pull, divided by how square on
+  // the face is seen (what a face that far under another needs to show
+  // over it), up to ten times as much, a few cm, at the most. The constant
+  // part (polygonOffset's units, the depth buffer's own steps) stays.
+  const PULL_MM = 0.001, PULL_MOST = 10;
+  const pullTowardEye = (m: THREE.MeshStandardMaterial, offset: number) => {
+    if (offset >= 0) return;
+    m.polygonOffsetFactor = 0;
+    const by = (-offset * PULL_MM).toFixed(5), least = (1 / PULL_MOST).toFixed(3);
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+{ vec3 toEye = normalize(mvPosition.xyz);
+  float square = max(abs(dot(normalize(transformedNormal), toEye)), ${least});
+  mvPosition.xyz -= toEye * (${by} / square);
+  gl_Position = projectionMatrix * mvPosition; }`,
+      );
+    };
+    m.customProgramCacheKey = () => `pull${by}`;
+  };
   const flatMat = (color: number, offset: number, tex: THREE.Texture | null = null) => {
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
+    pullTowardEye(m, offset);
     if (tex) {
       m.map = m.bumpMap = tex;
       m.bumpScale = 0.8;
