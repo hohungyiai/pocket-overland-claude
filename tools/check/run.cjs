@@ -334,22 +334,29 @@ const CHECKS = [
         const d = globalThis.__osm, all = d.farTiles, set = new Set(keep);
         d.farTiles = () => all().filter((k) => set.has(k));
       }, tiles);
+    // (Load the game and wait until the car can drive: with the map built in
+    // the background, the game is up before the ground round the car has
+    // come, and the car is held until it has. A fresh page waits the same:
+    // on 18 Dec a fresh page that started its check while the ground round
+    // the car was still being built ran out of memory, at the check after
+    // a crash, where the same check alone passed: kerb 1 of 476094 alone,
+    // a crash in shard 0/9 of the whole map; main's build the same.)
+    const ready = async (q) => {
+      await q.goto(`http://localhost:${PORT}/?course=${course}&debug`);
+      await q.waitForFunction(() => window.game && globalThis.__osm, null, { timeout: 240000 });
+      await q.waitForFunction(
+        () => {
+          const g = window.game, c = g.car.body.translation();
+          return !g.course.solidAt || [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([dx, dz]) => g.course.solidAt(c.x + dx, c.z + dz));
+        },
+        null,
+        { timeout: 240000, polling: 100 },
+      );
+      await limitTiles(q);
+    };
     let p = await open();
     const t0 = Date.now();
-    await p.goto(`http://localhost:${PORT}/?course=${course}&debug`);
-    await p.waitForFunction(() => window.game && globalThis.__osm, null, { timeout: 240000 });
-    // (Until the car can drive: with the map built in the background, the
-    // game is up before the ground round the car has come, and the car is
-    // held until it has.)
-    await p.waitForFunction(
-      () => {
-        const g = window.game, c = g.car.body.translation();
-        return !g.course.solidAt || [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([dx, dz]) => g.course.solidAt(c.x + dx, c.z + dz));
-      },
-      null,
-      { timeout: 240000, polling: 100 },
-    );
-    await limitTiles(p);
+    await ready(p);
     // (How long the game took to start, for the performance budget.)
     await p.evaluate((ms) => (window.__startMs = ms), Date.now() - t0);
     const loaded = new Set();
@@ -369,6 +376,9 @@ const CHECKS = [
     // every tile as the page does is a check of its own (worker.js).)
     const WITH_WORKER = new Set(['perf.js', 'save.js', 'worker.js', 'ride.js', 'drive.js', 'routes.js', 'walk.js', 'fuel.js', 'garage.js', 'retired.js']);
     let workerOn = true;
+    // (Checks that passed only on their second go, listed at the end: a
+    // branch that needs a retry where main didn't is a new memory fault.)
+    const retried = [];
     const FRESH = new Set(['__checkWatertight', '__checkIslandTops', '__checkLevelIslands', '__checkLevelIslandHoles', '__checkLawnSeams', '__checkLawnFolds', '__checkLawnInIsland']);
     for (const [name, file, fn, limit, knownAt = 0] of CHECKS) {
       const known = typeof knownAt === 'number' ? knownAt : knownAt[course] ?? 0;
@@ -384,9 +394,7 @@ const CHECKS = [
       const fresh = async () => {
         await p.context().close().catch(() => {});
         p = await open();
-        await p.goto(`http://localhost:${PORT}/?course=${course}&debug`);
-        await p.waitForFunction(() => window.game && globalThis.__osm, null, { timeout: 240000 });
-        await limitTiles(p);
+        await ready(p);
         loaded.clear();
         workerOn = true;
       };
@@ -400,22 +408,54 @@ const CHECKS = [
         if (!loaded.has(f)) await p.addScriptTag({ path: path.join(__dirname, f) });
         loaded.add(f);
       }
-      // (A page that runs out of memory fails its check, and the run goes on
-      // on a fresh page, so one crash doesn't hide every check after it.)
-      let r;
+      // (A page that runs out of memory gets one more go at its check, on a
+      // fresh page with nothing else loaded, as the check run alone has: the
+      // whole map's heavy checks ran out of memory part way through a shard,
+      // never alone (18 Dec, main's build too). Said on its line. A second
+      // crash fails the check, and the run goes on on a fresh page, so one
+      // crash doesn't hide every check after it.)
+      let r, crashed = '';
       const tc = Date.now();
-      try {
-        // (LIST=1 asks each check for every spot it finds, not only its worst:
-        // only a check whose first argument is that switch, `all`.)
-        r = await p.evaluate(([fn, all]) => {
-          const f = window[fn];
-          return all && /^\s*(async\s*)?\(\s*all\b/.test(String(f)) ? f(true) : f();
-        }, [fn, !!process.env.LIST]);
-      } catch (e) {
+      for (let go = 0; go < 2 && !r; go++) {
+        try {
+          // (LIST=1 asks each check for every spot it finds, not only its worst:
+          // only a check whose first argument is that switch, `all`.)
+          r = await p.evaluate(([fn, all]) => {
+            const f = window[fn];
+            return all && /^\s*(async\s*)?\(\s*all\b/.test(String(f)) ? f(true) : f();
+          }, [fn, !!process.env.LIST]);
+          // (A check that answers nothing fails, as a check that throws.)
+          if (!r) throw new Error('the check returned nothing');
+        } catch (e) {
+          const msg = String(e.message).split('\n')[0];
+          // (A page that ran out of memory, or a check's own error: said
+          // apart, so a fault in a check is not read as memory.)
+          const why = /Target crashed|Page closed|Target closed|has been closed/i.test(msg) ? `its page crashed (${msg})` : `it threw (${msg})`;
+          await fresh();
+          r = undefined;
+          if (go > 0) {
+            crashed = why;
+            break;
+          }
+          crashed = why;
+          if (!WITH_WORKER.has(file)) {
+            await p.evaluate(() => globalThis.__osm.dropWorker?.());
+            workerOn = false;
+          }
+          for (const f of [...(DEPS[file] ?? []), file]) {
+            await p.addScriptTag({ path: path.join(__dirname, f) });
+            loaded.add(f);
+          }
+        }
+      }
+      if (!r) {
         failed = true;
-        console.log(`FAIL  ${name}: the page crashed (${String(e.message).split('\n')[0]})`);
-        await fresh();
+        console.log(`FAIL  ${name}: ${crashed}, and again on a fresh page`);
         continue;
+      }
+      if (crashed) {
+        retried.push(name);
+        r.note = `${r.note ? r.note + '; ' : ''}${crashed}: run again on a fresh page`;
       }
       const worst = r.worst[0]?.over ?? 0;
       // (A check that reads nothing on the course players drive is blind, and
@@ -430,6 +470,7 @@ const CHECKS = [
       console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}: ${r.bad} of ${r.samples} samples off, worst ${worst} ${r.unit ?? 'm'} ${tail}${r.note ? ` [${r.note}]` : ''}${process.env.LIST ? ` {${Math.round((Date.now() - tc) / 1000)} s}` : ''}`);
       if (!ok || known > 0) for (const w of r.worst.slice(0, process.env.ALL ? Infinity : ok ? 3 : 12)) console.log('      ', JSON.stringify(w));
     }
+    console.log(`NOTE  Retried on a fresh page: ${retried.length}${retried.length ? ` (${retried.join('; ')})` : ''}`);
     await b.close();
   } finally {
     try {
