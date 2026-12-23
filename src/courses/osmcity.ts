@@ -1002,13 +1002,11 @@ export async function buildPasirRisCourse(
   const oneLine = edges.some((e) => e.ta || e.tb);
   // (Plan "Smooth interchanges", stage 2: an expressway's ramps climb at
   // no more than its 4% limit where they have room, slip roads and others
-  // at RAMP_GRADE as before. ?heights=old: all at RAMP_GRADE. Stage 3:
-  // on every redrawn map, the whole map too; ?heights=old gives today's
-  // heights until the user has driven the new ones.)
-  const HEIGHTS_ARG = new URLSearchParams(pageSearch()).get('heights');
-  const HEIGHTS_NEW = oneLine && HEIGHTS_ARG !== 'old';
-  /** Where today's build already drew the new heights (stage 2: the interchange bench, or ?heights=new): its junction paving is today's there. */
-  const HEIGHTS_TODAY = HEIGHTS_NEW && (HEIGHTS_ARG === 'new' || /(^|\/)interchanges\.json$/.test(mapUrl));
+  // at RAMP_GRADE as before. Stage 3 (merged 20 Dec): on every redrawn
+  // map, the whole map too. A map not redrawn keeps all at RAMP_GRADE.)
+  const HEIGHTS_NEW = oneLine;
+  /** Where the build before stage 3 already drew the new heights (stage 2: the interchange bench): its junction paving is as it was there. */
+  const HEIGHTS_TODAY = HEIGHTS_NEW && /(^|\/)interchanges\.json$/.test(mapUrl);
   // (?wallline=old draws road and marking tops from both sides, as before
   // the walls fix: for comparing pictures.)
   const WALL_LINE_FIX = new URLSearchParams(pageSearch()).get('wallline') !== 'old';
@@ -1573,8 +1571,8 @@ export async function buildPasirRisCourse(
   };
   // (Plan "Smooth interchanges", stage 2: each raised road's height as the
   // height step below reshapes it, over relAlong0's: a correction every
-  // metre or so along the road, none until the step has run, none with
-  // ?heights=old.)
+  // metre or so along the road, none until the step has run, none on a
+  // map not redrawn.)
   let relDelta: (Float32Array | undefined)[] | null = null;
   /** How far each road the new heights reshape stands from today's, at most (m): 0 where they leave it as today. */
   let heightMoved: Float32Array | null = null;
@@ -2067,7 +2065,7 @@ export async function buildPasirRisCourse(
   // roads: a road meeting one already shaped takes its height there.
   // Held as it was: wherever a road on the ground meets it (so nothing on
   // the ground moves), and the headroom over and under every crossing.
-  // ?heights=old: none of this, the heights as they were.
+  // On a map not redrawn: none of this, the heights as they were.
   /** A deck's height over its base at each of its points on today's map (5% ramps, no solve): see deckLow. */
   const relToday = new Map<number, Float64Array>();
   const heightSolve = (() => {
