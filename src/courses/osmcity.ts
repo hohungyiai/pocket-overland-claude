@@ -4964,18 +4964,21 @@ export async function buildPasirRisCourse(
   const pullTowardEye = (m: THREE.MeshStandardMaterial, offset: number) => {
     if (offset >= 0) return;
     m.polygonOffsetFactor = 0;
-    const by = (-offset * PULL_MM).toFixed(5), least = (1 / PULL_MOST).toFixed(3);
+    // (How far, a uniform: every surface with a pull shares one program, not
+    // one each to compile as the game starts.)
+    const by = { value: -offset * PULL_MM };
     m.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace(
+      sh.uniforms.pullBy = by;
+      sh.vertexShader = `uniform float pullBy;\n${sh.vertexShader}`.replace(
         '#include <project_vertex>',
         `#include <project_vertex>
 { vec3 toEye = normalize(mvPosition.xyz);
-  float square = max(abs(dot(normalize(transformedNormal), toEye)), ${least});
-  mvPosition.xyz -= toEye * (${by} / square);
+  float square = max(abs(dot(normalize(transformedNormal), toEye)), ${(1 / PULL_MOST).toFixed(3)});
+  mvPosition.xyz -= toEye * (pullBy / square);
   gl_Position = projectionMatrix * mvPosition; }`,
       );
     };
-    m.customProgramCacheKey = () => `pull${by}`;
+    m.customProgramCacheKey = () => 'pull';
   };
   const flatMat = (color: number, offset: number, tex: THREE.Texture | null = null) => {
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
