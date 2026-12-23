@@ -376,6 +376,9 @@ const CHECKS = [
     // every tile as the page does is a check of its own (worker.js).)
     const WITH_WORKER = new Set(['perf.js', 'save.js', 'worker.js', 'ride.js', 'drive.js', 'routes.js', 'walk.js', 'fuel.js', 'garage.js', 'retired.js']);
     let workerOn = true;
+    // (Checks that passed only on their second go, listed at the end: a
+    // branch that needs a retry where main didn't is a new memory fault.)
+    const retried = [];
     const FRESH = new Set(['__checkWatertight', '__checkIslandTops', '__checkLevelIslands', '__checkLevelIslandHoles', '__checkLawnSeams', '__checkLawnFolds', '__checkLawnInIsland']);
     for (const [name, file, fn, limit, knownAt = 0] of CHECKS) {
       const known = typeof knownAt === 'number' ? knownAt : knownAt[course] ?? 0;
@@ -413,7 +416,7 @@ const CHECKS = [
       // crash doesn't hide every check after it.)
       let r, crashed = '';
       const tc = Date.now();
-      for (let go = 0; !r; go++) {
+      for (let go = 0; go < 2 && !r; go++) {
         try {
           // (LIST=1 asks each check for every spot it finds, not only its worst:
           // only a check whose first argument is that switch, `all`.)
@@ -421,10 +424,19 @@ const CHECKS = [
             const f = window[fn];
             return all && /^\s*(async\s*)?\(\s*all\b/.test(String(f)) ? f(true) : f();
           }, [fn, !!process.env.LIST]);
+          // (A check that answers nothing fails, as a check that throws.)
+          if (!r) throw new Error('the check returned nothing');
         } catch (e) {
-          const why = String(e.message).split('\n')[0];
+          const msg = String(e.message).split('\n')[0];
+          // (A page that ran out of memory, or a check's own error: said
+          // apart, so a fault in a check is not read as memory.)
+          const why = /Target crashed|Page closed|Target closed|has been closed/i.test(msg) ? `its page crashed (${msg})` : `it threw (${msg})`;
           await fresh();
-          if (go > 0) break;
+          r = undefined;
+          if (go > 0) {
+            crashed = why;
+            break;
+          }
           crashed = why;
           if (!WITH_WORKER.has(file)) {
             await p.evaluate(() => globalThis.__osm.dropWorker?.());
@@ -438,10 +450,13 @@ const CHECKS = [
       }
       if (!r) {
         failed = true;
-        console.log(`FAIL  ${name}: the page crashed, then again on a fresh page (${crashed})`);
+        console.log(`FAIL  ${name}: ${crashed}, and again on a fresh page`);
         continue;
       }
-      if (crashed) r.note = `${r.note ? r.note + '; ' : ''}its page crashed (${crashed}): run again on a fresh page`;
+      if (crashed) {
+        retried.push(name);
+        r.note = `${r.note ? r.note + '; ' : ''}${crashed}: run again on a fresh page`;
+      }
       const worst = r.worst[0]?.over ?? 0;
       // (A check that reads nothing on the course players drive is blind, and
       // fails: the reviewer's guard, 7 Dec. On the old layout the kerb-line
@@ -455,6 +470,7 @@ const CHECKS = [
       console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}: ${r.bad} of ${r.samples} samples off, worst ${worst} ${r.unit ?? 'm'} ${tail}${r.note ? ` [${r.note}]` : ''}${process.env.LIST ? ` {${Math.round((Date.now() - tc) / 1000)} s}` : ''}`);
       if (!ok || known > 0) for (const w of r.worst.slice(0, process.env.ALL ? Infinity : ok ? 3 : 12)) console.log('      ', JSON.stringify(w));
     }
+    console.log(`NOTE  Retried on a fresh page: ${retried.length}${retried.length ? ` (${retried.join('; ')})` : ''}`);
     await b.close();
   } finally {
     try {
