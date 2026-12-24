@@ -16934,6 +16934,32 @@ export async function buildPasirRisCourse(
       face('kerbSide', p, r, yr(q), c0.TL, yr(q + 1), c0.TL);
     }
     const isLawn: boolean[] = [];
+    // (Lifted: the top of the higher road's own wall at the seam, read off
+    // what that road has drawn before the nose cuts it: the tops of its
+    // pieces' ends either side of the seam along the road, met at the
+    // seam. See liftTop below.)
+    let seamWall = -Infinity;
+    const dk = lifted ? accs.get('deck') : undefined;
+    if (dk && n > 1) {
+      const S = X[n - 1].QH, T = X[n - 2].QH, top = X[n - 1].TH;
+      const dl = Math.hypot(S[0] - T[0], S[1] - T[1]) || 1, ux = (S[0] - T[0]) / dl, uz = (S[1] - T[1]) / dl;
+      // (The highest corner at each spot along the road's edge, by how far along from the seam.)
+      const tops = new Map<number, [number, number]>();
+      for (let v = 0; v < dk.pos.length; v += 3) {
+        const dx = dk.pos[v] - S[0], dz = dk.pos[v + 2] - S[1], y = dk.pos[v + 1];
+        if (y <= top || y > top + 1.5 || Math.abs(dx * uz - dz * ux) > 0.3 || Math.hypot(dx, dz) > 3) continue;
+        const t = dx * ux + dz * uz, key = Math.round(t * 100);
+        const o = tops.get(key);
+        if (!o || y > o[1]) tops.set(key, [t, y]);
+      }
+      let lo: [number, number] | null = null, hi: [number, number] | null = null;
+      for (const p of tops.values()) {
+        if (p[0] <= 0 && (!lo || p[0] > lo[0])) lo = p;
+        if (p[0] >= 0 && (!hi || p[0] < hi[0])) hi = p;
+      }
+      if (lo && hi) seamWall = hi[0] - lo[0] > 1e-6 ? lerp(lo[1], hi[1], -lo[0] / (hi[0] - lo[0])) : Math.max(lo[1], hi[1]);
+      else if (lo || hi) seamWall = (lo ?? hi)![1];
+    }
     for (let q = 0; q + 1 < n; q++) {
       const a = X[q], b = X[q + 1];
       // The kerbs along each road, and their faces down to the road.
@@ -17013,7 +17039,17 @@ export async function buildPasirRisCourse(
       // ground beneath, -210.4,2712.6 and 8 more. Rule S3 asks a wall only
       // where it stands over the kerb.)
       // (Lifted: its parapet by its drop to the grass, not to the lower road.)
-      const ftA = lifted ? Math.max(a.TH, a.yh + parapetTop(a.TH - 0.03 - midY(q, 0))) : a.FT, ftB = lifted ? Math.max(b.TH, b.yh + parapetTop(b.TH - 0.03 - midY(q + 1, 0))) : b.FT;
+      // (And eased up over the last 5 m to the seam, from nothing (rule S3),
+      // onto the top of the road's own wall where it carries on past the
+      // seam beside the old island: that wall's parapet stands by its drop
+      // to the ground, and where the nose's stopped at the grass's the
+      // wall beyond was cut off at the seam, a square end 0.45 m over the
+      // kerb, by the TPE's nose at 1360.5,595.0.)
+      const liftTop = (x: typeof a, q2: number) => {
+        const v = Math.max(x.TH, x.yh + parapetTop(x.TH - 0.03 - midY(q2, 0)));
+        return seamWall > v ? lerp(v, seamWall, smoothstep(sE - 5, sE, x.s)) : v;
+      };
+      const ftA = lifted ? liftTop(a, q) : a.FT, ftB = lifted ? liftTop(b, q + 1) : b.FT;
       if (ftA - midY(q, 0) < 0.02 && ftB - midY(q + 1, 0) < 0.02) continue;
       face('deck', a.QH, b.QH, foot(a, q), ftA, foot(b, q + 1), ftB);
       // (Its collider from the island's top up: see noseOver.)
