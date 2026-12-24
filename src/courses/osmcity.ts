@@ -8091,8 +8091,8 @@ export async function buildPasirRisCourse(
           // too: there the outline's fill lay 2 cm under it, filling a
           // round notch in fill 2453's edge, -2687.711,-2372.118 to
           // -2687.892,-2372.112, and the view ran in under the notch's
-          // edge to the same ground. Elsewhere beside such an edge lies a
-          // strip, higher, the face hidden under it.)
+          // edge to the same ground. Not where a road's strip lies beside
+          // it, higher, its own side closing the step.)
           {
             const once = new Map<number, number>();
             const key = (a: number, b: number) => Math.min(a, b) * 1e6 + Math.max(a, b);
@@ -8114,7 +8114,12 @@ export async function buildPasirRisCourse(
               if (ox * (P[ic * 3] - mx) + oz * (P[ic * 3 + 2] - mz) > 0) (ox = -ox), (oz = -oz);
               const px = mx + ox * 0.02, pz = mz + oz * 0.02;
               const near = jGrid.get(Math.floor(px / JCELL) * 100003 + Math.floor(pz / JCELL)) ?? [];
-              const beside = sh.fill ? !near.some((q) => q !== id && inRingXZ(JPOLY[q].ring, px, pz)) : near.some((q) => q !== id && JPOLY[q].fill && inRingXZ(JPOLY[q].ring, px, pz));
+              let strip = false;
+              if (sh.fill)
+                roads.each(px, pz, 12, (o, seg, u, dd) => {
+                  if (!JX.internal[o] && dd <= drawnHalf(o, seg, u) + 0.01) strip = true;
+                });
+              const beside = sh.fill ? !strip && !near.some((q) => q !== id && inRingXZ(JPOLY[q].ring, px, pz)) : near.some((q) => q !== id && JPOLY[q].fill && inRingXZ(JPOLY[q].ring, px, pz));
               if (!beside) continue;
               const ya = P[ia * 3 + 1], yb = P[ib * 3 + 1];
               const sd = acc('roadSide');
