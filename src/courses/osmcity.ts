@@ -16957,8 +16957,11 @@ export async function buildPasirRisCourse(
         if (p[0] <= 0 && (!lo || p[0] > lo[0])) lo = p;
         if (p[0] >= 0 && (!hi || p[0] < hi[0])) hi = p;
       }
+      // (Only a wall that runs on through the seam, which the nose then
+      // cuts: one on one side only ends there of itself, and its top a
+      // piece further on stood 0.3 m over its end at the seam, a step in
+      // the parapet eased up to it at Halus nose 300, -2676.0,-2348.0.)
       if (lo && hi) seamWall = hi[0] - lo[0] > 1e-6 ? lerp(lo[1], hi[1], -lo[0] / (hi[0] - lo[0])) : Math.max(lo[1], hi[1]);
-      else if (lo || hi) seamWall = (lo ?? hi)![1];
     }
     for (let q = 0; q + 1 < n; q++) {
       const a = X[q], b = X[q + 1];
@@ -17049,15 +17052,19 @@ export async function buildPasirRisCourse(
       // from nothing, rule S3: eased from the grass's height, its first end
       // stood on the grass, 0.86 m over the ground under the island by the
       // wall-end check's reading, 1356.9,591.6.)
+      // (Over the whole 6 m, wherever the wall at the seam stands over the
+      // nose's own parapet there: eased only on rows where it stood over
+      // that row's, its first end rose 0.6 m from where the row before had
+      // none, 880.1,2058.2.)
+      const vAt = (x: typeof a, q2: number) => Math.max(x.TH, x.yh + parapetTop(x.TH - 0.03 - midY(q2, 0)));
       const eased = (x: typeof a, q2: number) => {
-        const v = Math.max(x.TH, x.yh + parapetTop(x.TH - 0.03 - midY(q2, 0)));
-        if (!(seamWall > v)) return null;
+        const v = vAt(x, q2);
+        if (!(seamWall > vAt(X[n - 1], n - 1))) return null;
         const k = smoothstep(sE - 6, sE, x.s);
         return v - midY(q2, 0) < 0.02 ? lerp(foot(x, q2), seamWall, k) : lerp(v, seamWall, k);
       };
       const eA = lifted ? eased(a, q) : null, eB = lifted ? eased(b, q + 1) : null;
-      const ftA = eA ?? (lifted ? Math.max(a.TH, a.yh + parapetTop(a.TH - 0.03 - midY(q, 0))) : a.FT);
-      const ftB = eB ?? (lifted ? Math.max(b.TH, b.yh + parapetTop(b.TH - 0.03 - midY(q + 1, 0))) : b.FT);
+      const ftA = eA ?? (lifted ? vAt(a, q) : a.FT), ftB = eB ?? (lifted ? vAt(b, q + 1) : b.FT);
       if (eA !== null && eB !== null ? Math.max(ftA - foot(a, q), ftB - foot(b, q + 1)) < 0.002 : ftA - midY(q, 0) < 0.02 && ftB - midY(q + 1, 0) < 0.02) continue;
       // (At the seam, carried 3 cm on past it behind the road's own wall:
       // that wall is cut at the nose's outline, 8 mm off the nose's edge
