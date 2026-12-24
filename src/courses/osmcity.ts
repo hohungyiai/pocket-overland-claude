@@ -8079,6 +8079,51 @@ export async function buildPasirRisCourse(
             }
           }
           for (const q of T) road.idx.push(base + q);
+          // (Where a fill meets the joint, it lies 5 mm under the joint's
+          // edge (see lift), and the step had no face: from a low eye the
+          // view ran in through the step, under the joint's top, to the
+          // ground 0.2 m down, a green speck in the road by Halus nose 300,
+          // -2687.1,-2370.8 (fill's edge -2688.014,-2372.188 to
+          // -2687.745,-2372.324, 6 mm under joint 1268's). So along each
+          // of the joint's own edges with a fill beside it, a face 5 cm
+          // down from the edge, both ways round, as the strips' sides are.
+          // A fill's own edges with no joint or fill beside them have one
+          // too: there the outline's fill lay 2 cm under it, filling a
+          // round notch in fill 2453's edge, -2687.711,-2372.118 to
+          // -2687.892,-2372.112, and the view ran in under the notch's
+          // edge to the same ground. Elsewhere beside such an edge lies a
+          // strip, higher, the face hidden under it.)
+          {
+            const once = new Map<number, number>();
+            const key = (a: number, b: number) => Math.min(a, b) * 1e6 + Math.max(a, b);
+            for (let t = 0; t < T.length; t += 3)
+              for (let k = 0; k < 3; k++) {
+                const e = key(T[t + k], T[t + (k + 1) % 3]);
+                once.set(e, once.has(e) ? -1 : t + k);
+              }
+            for (const at of once.values()) {
+              if (at < 0) continue;
+              const t = at - (at % 3), k = at % 3;
+              const ia = base + T[t + k], ib = base + T[t + (k + 1) % 3], ic = base + T[t + (k + 2) % 3];
+              const P = road.pos;
+              const ax = P[ia * 3], az = P[ia * 3 + 2], bx = P[ib * 3], bz = P[ib * 3 + 2];
+              const L = Math.hypot(bx - ax, bz - az);
+              if (L < 1e-4) continue;
+              let ox = (bz - az) / L, oz = -(bx - ax) / L;
+              const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+              if (ox * (P[ic * 3] - mx) + oz * (P[ic * 3 + 2] - mz) > 0) (ox = -ox), (oz = -oz);
+              const px = mx + ox * 0.02, pz = mz + oz * 0.02;
+              const near = jGrid.get(Math.floor(px / JCELL) * 100003 + Math.floor(pz / JCELL)) ?? [];
+              const beside = sh.fill ? !near.some((q) => q !== id && inRingXZ(JPOLY[q].ring, px, pz)) : near.some((q) => q !== id && JPOLY[q].fill && inRingXZ(JPOLY[q].ring, px, pz));
+              if (!beside) continue;
+              const ya = P[ia * 3 + 1], yb = P[ib * 3 + 1];
+              const sd = acc('roadSide');
+              const q = sd.pos.length / 3;
+              sd.pos.push(ax, ya, az, bx, yb, bz, bx, yb - 0.05, bz, ax, ya - 0.05, az);
+              sd.uv.push(ax / 6, az / 6, bx / 6, bz / 6, bx / 6, bz / 6, ax / 6, az / 6);
+              sd.idx.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2);
+            }
+          }
           // (On a deck the joint has an underside, as its roads have.)
           const dk = jointDeck(id);
           if (dk > 0) {
