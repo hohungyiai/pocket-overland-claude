@@ -17042,37 +17042,52 @@ export async function buildPasirRisCourse(
       // ground beneath, -210.4,2712.6 and 8 more. Rule S3 asks a wall only
       // where it stands over the kerb.)
       // (Lifted: its parapet by its drop to the grass, not to the lower road.)
-      // (And eased up over the last 6 m to the seam onto the top of the
-      // road's own wall where it carries on past the seam beside the old
-      // island: that wall's parapet stands by its drop to the ground, and
-      // where the nose's stopped at the grass's the wall beyond was cut off
-      // at the seam, a square end 0.45 m over the kerb, by the TPE's nose
-      // at 1360.5,595.0. Where the nose has no parapet of its own, eased up
-      // from its foot under the island, so that it rises out of the grass
-      // from nothing, rule S3: eased from the grass's height, its first end
-      // stood on the grass, 0.86 m over the ground under the island by the
-      // wall-end check's reading, 1356.9,591.6.)
-      // (Over the whole 6 m, wherever the wall at the seam stands over the
-      // nose's own parapet there: eased only on rows where it stood over
-      // that row's, its first end rose 0.6 m from where the row before had
-      // none, 880.1,2058.2.)
+      // (And eased up to the seam onto the top of the road's own wall where
+      // it carries on past the seam beside the old island: that wall's
+      // parapet stands by its drop to the ground, and where the nose's
+      // stopped at the grass's the wall beyond was cut off at the seam, a
+      // square end 0.45 m over the kerb, by the TPE's nose at 1360.5,595.0.
+      // Evenly, 1 in 12.5 over the grass or 6 m, whichever is longer, as
+      // the wall-top check asks no faster than 1 in 10: eased from its foot
+      // in 6 m it grew 1 in 4, 1356.1,591.0. Over the whole length,
+      // wherever the wall at the seam stands over the nose's own parapet
+      // there: eased only on rows where it stood over that row's, its
+      // first end rose 0.6 m from where the row before had none,
+      // 880.1,2058.2.)
+      // (Where the nose has no parapet of its own it grows from the grass,
+      // its face from just under it; before that, and at the nose's first
+      // row, it has no height, its end under the grass, 0.2 m over the
+      // ground beneath: started on the grass, that end stood 0.86 m over
+      // the ground under the island by the wall-end check's reading,
+      // 1356.9,591.6. At the seam down to its foot, as the road's own wall
+      // beside it goes: stopped at the grass, the faces across the nose
+      // stepped 0.7 m there, 1360.6,596.2.)
       const vAt = (x: typeof a, q2: number) => Math.max(x.TH, x.yh + parapetTop(x.TH - 0.03 - midY(q2, 0)));
-      const eased = (x: typeof a, q2: number) => {
-        const v = vAt(x, q2);
-        if (!(seamWall > vAt(X[n - 1], n - 1))) return null;
-        const k = smoothstep(sE - 6, sE, x.s);
-        return v - midY(q2, 0) < 0.02 ? lerp(foot(x, q2), seamWall, k) : lerp(v, seamWall, k);
+      // (Only where that wall stands 10 cm and more over the grass at the
+      // seam: at nose 85 it stood 2 cm over, and the grass a row back
+      // higher, and the eased parapet began in the grass, its first end
+      // 0.48 m over the ground beneath, 880.1,2058.2.)
+      const easeOn = lifted && seamWall > vAt(X[n - 1], n - 1) && seamWall - midY(n - 1, 0) > 0.1;
+      const easeL = easeOn ? Math.max(6, (seamWall - midY(n - 1, 0)) * 12.5) : 1;
+      const eased = (x: typeof a, q2: number): [number, number] | null => {
+        if (!easeOn) return null;
+        const v = vAt(x, q2), k = Math.min(1, Math.max(0, (x.s - (sE - easeL)) / easeL));
+        if (v - midY(q2, 0) >= 0.02) return [foot(x, q2), lerp(v, seamWall, k)];
+        const y0 = Math.min(heightAt(x.QH[0], x.QH[1]) + 0.2, midY(q2, 0) - 0.05);
+        if (k <= 0 || q2 === 0) return [y0, y0];
+        return [q2 === n - 1 ? foot(x, q2) : midY(q2, 0) - 0.02, lerp(midY(q2, 0) - 0.02, seamWall, k)];
       };
-      const eA = lifted ? eased(a, q) : null, eB = lifted ? eased(b, q + 1) : null;
-      const ftA = eA ?? (lifted ? vAt(a, q) : a.FT), ftB = eB ?? (lifted ? vAt(b, q + 1) : b.FT);
-      if (eA !== null && eB !== null ? Math.max(ftA - foot(a, q), ftB - foot(b, q + 1)) < 0.002 : ftA - midY(q, 0) < 0.02 && ftB - midY(q + 1, 0) < 0.02) continue;
+      const eA = eased(a, q), eB = eased(b, q + 1);
+      const ftA = eA ? eA[1] : lifted ? vAt(a, q) : a.FT, ftB = eB ? eB[1] : lifted ? vAt(b, q + 1) : b.FT;
+      const fA = eA ? eA[0] : foot(a, q), fB = eB ? eB[0] : foot(b, q + 1);
+      if (eA && eB ? Math.max(ftA - fA, ftB - fB) < 0.002 : ftA - midY(q, 0) < 0.02 && ftB - midY(q + 1, 0) < 0.02) continue;
       // (At the seam, carried 3 cm on past it behind the road's own wall:
       // that wall is cut at the nose's outline, 8 mm off the nose's edge
       // there, and a slit of sky showed between the two from the slip
       // road, 1360.5,595.0.)
       const bL = Math.hypot(b.QH[0] - a.QH[0], b.QH[1] - a.QH[1]) || 1;
-      const bQ: XZ = eB !== null && q + 1 === n - 1 ? [b.QH[0] + ((b.QH[0] - a.QH[0]) / bL) * 0.03, b.QH[1] + ((b.QH[1] - a.QH[1]) / bL) * 0.03] : b.QH;
-      face('deck', a.QH, bQ, foot(a, q), ftA, foot(b, q + 1), ftB);
+      const bQ: XZ = eB && q + 1 === n - 1 ? [b.QH[0] + ((b.QH[0] - a.QH[0]) / bL) * 0.03, b.QH[1] + ((b.QH[1] - a.QH[1]) / bL) * 0.03] : b.QH;
+      face('deck', a.QH, bQ, fA, ftA, fB, ftB);
       // (Its collider from the island's top up: see noseOver.)
       if (Math.max(ftA - midY(q, 0), ftB - midY(q + 1, 0)) > 0) face('deck', a.QH, b.QH, midY(q, 0) - 0.02, Math.max(ftA, midY(q, 0) - 0.02), midY(q + 1, 0) - 0.02, Math.max(ftB, midY(q + 1, 0) - 0.02), true, true);
     }
