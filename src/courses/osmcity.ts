@@ -17039,21 +17039,35 @@ export async function buildPasirRisCourse(
       // ground beneath, -210.4,2712.6 and 8 more. Rule S3 asks a wall only
       // where it stands over the kerb.)
       // (Lifted: its parapet by its drop to the grass, not to the lower road.)
-      // (And eased up over the last 5 m to the seam, from nothing (rule S3),
-      // onto the top of the road's own wall where it carries on past the
-      // seam beside the old island: that wall's parapet stands by its drop
-      // to the ground, and where the nose's stopped at the grass's the
-      // wall beyond was cut off at the seam, a square end 0.45 m over the
-      // kerb, by the TPE's nose at 1360.5,595.0.)
-      const liftTop = (x: typeof a, q2: number) => {
+      // (And eased up over the last 6 m to the seam onto the top of the
+      // road's own wall where it carries on past the seam beside the old
+      // island: that wall's parapet stands by its drop to the ground, and
+      // where the nose's stopped at the grass's the wall beyond was cut off
+      // at the seam, a square end 0.45 m over the kerb, by the TPE's nose
+      // at 1360.5,595.0. Where the nose has no parapet of its own, eased up
+      // from its foot under the island, so that it rises out of the grass
+      // from nothing, rule S3: eased from the grass's height, its first end
+      // stood on the grass, 0.86 m over the ground under the island by the
+      // wall-end check's reading, 1356.9,591.6.)
+      const eased = (x: typeof a, q2: number) => {
         const v = Math.max(x.TH, x.yh + parapetTop(x.TH - 0.03 - midY(q2, 0)));
-        return seamWall > v ? lerp(v, seamWall, smoothstep(sE - 5, sE, x.s)) : v;
+        if (!(seamWall > v)) return null;
+        const k = smoothstep(sE - 6, sE, x.s);
+        return v - midY(q2, 0) < 0.02 ? lerp(foot(x, q2), seamWall, k) : lerp(v, seamWall, k);
       };
-      const ftA = lifted ? liftTop(a, q) : a.FT, ftB = lifted ? liftTop(b, q + 1) : b.FT;
-      if (ftA - midY(q, 0) < 0.02 && ftB - midY(q + 1, 0) < 0.02) continue;
-      face('deck', a.QH, b.QH, foot(a, q), ftA, foot(b, q + 1), ftB);
+      const eA = lifted ? eased(a, q) : null, eB = lifted ? eased(b, q + 1) : null;
+      const ftA = eA ?? (lifted ? Math.max(a.TH, a.yh + parapetTop(a.TH - 0.03 - midY(q, 0))) : a.FT);
+      const ftB = eB ?? (lifted ? Math.max(b.TH, b.yh + parapetTop(b.TH - 0.03 - midY(q + 1, 0))) : b.FT);
+      if (eA !== null && eB !== null ? Math.max(ftA - foot(a, q), ftB - foot(b, q + 1)) < 0.002 : ftA - midY(q, 0) < 0.02 && ftB - midY(q + 1, 0) < 0.02) continue;
+      // (At the seam, carried 3 cm on past it behind the road's own wall:
+      // that wall is cut at the nose's outline, 8 mm off the nose's edge
+      // there, and a slit of sky showed between the two from the slip
+      // road, 1360.5,595.0.)
+      const bL = Math.hypot(b.QH[0] - a.QH[0], b.QH[1] - a.QH[1]) || 1;
+      const bQ: XZ = eB !== null && q + 1 === n - 1 ? [b.QH[0] + ((b.QH[0] - a.QH[0]) / bL) * 0.03, b.QH[1] + ((b.QH[1] - a.QH[1]) / bL) * 0.03] : b.QH;
+      face('deck', a.QH, bQ, foot(a, q), ftA, foot(b, q + 1), ftB);
       // (Its collider from the island's top up: see noseOver.)
-      face('deck', a.QH, b.QH, midY(q, 0) - 0.02, ftA, midY(q + 1, 0) - 0.02, ftB, true, true);
+      if (Math.max(ftA - midY(q, 0), ftB - midY(q + 1, 0)) > 0) face('deck', a.QH, b.QH, midY(q, 0) - 0.02, Math.max(ftA, midY(q, 0) - 0.02), midY(q + 1, 0) - 0.02, Math.max(ftB, midY(q + 1, 0) - 0.02), true, true);
     }
     // The yellow line, 0.35 m out from the island all round.
     const line: [number, number, number][] = [];
