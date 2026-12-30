@@ -8079,6 +8079,56 @@ export async function buildPasirRisCourse(
             }
           }
           for (const q of T) road.idx.push(base + q);
+          // (Where a fill meets the joint, it lies 5 mm under the joint's
+          // edge (see lift), and the step had no face: from a low eye the
+          // view ran in through the step, under the joint's top, to the
+          // ground 0.2 m down, a green speck in the road by Halus nose 300,
+          // -2687.1,-2370.8 (fill's edge -2688.014,-2372.188 to
+          // -2687.745,-2372.324, 6 mm under joint 1268's). So along each
+          // of the joint's own edges with a fill beside it, a face 5 cm
+          // down from the edge, both ways round, as the strips' sides are.
+          // A fill's own edges with no joint or fill beside them have one
+          // too: there the outline's fill lay 2 cm under it, filling a
+          // round notch in fill 2453's edge, -2687.711,-2372.118 to
+          // -2687.892,-2372.112, and the view ran in under the notch's
+          // edge to the same ground. Not where a road's strip lies beside
+          // it, higher, its own side closing the step.)
+          {
+            const once = new Map<number, number>();
+            const key = (a: number, b: number) => Math.min(a, b) * 1e6 + Math.max(a, b);
+            for (let t = 0; t < T.length; t += 3)
+              for (let k = 0; k < 3; k++) {
+                const e = key(T[t + k], T[t + (k + 1) % 3]);
+                once.set(e, once.has(e) ? -1 : t + k);
+              }
+            for (const at of once.values()) {
+              if (at < 0) continue;
+              const t = at - (at % 3), k = at % 3;
+              const ia = base + T[t + k], ib = base + T[t + (k + 1) % 3], ic = base + T[t + (k + 2) % 3];
+              const P = road.pos;
+              const ax = P[ia * 3], az = P[ia * 3 + 2], bx = P[ib * 3], bz = P[ib * 3 + 2];
+              const L = Math.hypot(bx - ax, bz - az);
+              if (L < 1e-4) continue;
+              let ox = (bz - az) / L, oz = -(bx - ax) / L;
+              const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+              if (ox * (P[ic * 3] - mx) + oz * (P[ic * 3 + 2] - mz) > 0) (ox = -ox), (oz = -oz);
+              const px = mx + ox * 0.02, pz = mz + oz * 0.02;
+              const near = jGrid.get(Math.floor(px / JCELL) * 100003 + Math.floor(pz / JCELL)) ?? [];
+              let strip = false;
+              if (sh.fill)
+                roads.each(px, pz, 12, (o, seg, u, dd) => {
+                  if (!JX.internal[o] && dd <= drawnHalf(o, seg, u) + 0.01) strip = true;
+                });
+              const beside = sh.fill ? !strip && !near.some((q) => q !== id && inRingXZ(JPOLY[q].ring, px, pz)) : near.some((q) => q !== id && JPOLY[q].fill && inRingXZ(JPOLY[q].ring, px, pz));
+              if (!beside) continue;
+              const ya = P[ia * 3 + 1], yb = P[ib * 3 + 1];
+              const sd = acc('roadSide');
+              const q = sd.pos.length / 3;
+              sd.pos.push(ax, ya, az, bx, yb, bz, bx, yb - 0.05, bz, ax, ya - 0.05, az);
+              sd.uv.push(ax / 6, az / 6, bx / 6, bz / 6, bx / 6, bz / 6, ax / 6, az / 6);
+              sd.idx.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 2, q + 1, q, q + 3, q + 2);
+            }
+          }
           // (On a deck the joint has an underside, as its roads have.)
           const dk = jointDeck(id);
           if (dk > 0) {
@@ -16934,6 +16984,35 @@ export async function buildPasirRisCourse(
       face('kerbSide', p, r, yr(q), c0.TL, yr(q + 1), c0.TL);
     }
     const isLawn: boolean[] = [];
+    // (Lifted: the top of the higher road's own wall at the seam, read off
+    // what that road has drawn before the nose cuts it: the tops of its
+    // pieces' ends either side of the seam along the road, met at the
+    // seam. See liftTop below.)
+    let seamWall = -Infinity;
+    const dk = lifted ? accs.get('deck') : undefined;
+    if (dk && n > 1) {
+      const S = X[n - 1].QH, T = X[n - 2].QH, top = X[n - 1].TH;
+      const dl = Math.hypot(S[0] - T[0], S[1] - T[1]) || 1, ux = (S[0] - T[0]) / dl, uz = (S[1] - T[1]) / dl;
+      // (The highest corner at each spot along the road's edge, by how far along from the seam.)
+      const tops = new Map<number, [number, number]>();
+      for (let v = 0; v < dk.pos.length; v += 3) {
+        const dx = dk.pos[v] - S[0], dz = dk.pos[v + 2] - S[1], y = dk.pos[v + 1];
+        if (y <= top || y > top + 1.5 || Math.abs(dx * uz - dz * ux) > 0.3 || Math.hypot(dx, dz) > 3) continue;
+        const t = dx * ux + dz * uz, key = Math.round(t * 100);
+        const o = tops.get(key);
+        if (!o || y > o[1]) tops.set(key, [t, y]);
+      }
+      let lo: [number, number] | null = null, hi: [number, number] | null = null;
+      for (const p of tops.values()) {
+        if (p[0] <= 0 && (!lo || p[0] > lo[0])) lo = p;
+        if (p[0] >= 0 && (!hi || p[0] < hi[0])) hi = p;
+      }
+      // (Only a wall that runs on through the seam, which the nose then
+      // cuts: one on one side only ends there of itself, and its top a
+      // piece further on stood 0.3 m over its end at the seam, a step in
+      // the parapet eased up to it at Halus nose 300, -2676.0,-2348.0.)
+      if (lo && hi) seamWall = hi[0] - lo[0] > 1e-6 ? lerp(lo[1], hi[1], -lo[0] / (hi[0] - lo[0])) : Math.max(lo[1], hi[1]);
+    }
     for (let q = 0; q + 1 < n; q++) {
       const a = X[q], b = X[q + 1];
       // The kerbs along each road, and their faces down to the road.
@@ -17013,11 +17092,54 @@ export async function buildPasirRisCourse(
       // ground beneath, -210.4,2712.6 and 8 more. Rule S3 asks a wall only
       // where it stands over the kerb.)
       // (Lifted: its parapet by its drop to the grass, not to the lower road.)
-      const ftA = lifted ? Math.max(a.TH, a.yh + parapetTop(a.TH - 0.03 - midY(q, 0))) : a.FT, ftB = lifted ? Math.max(b.TH, b.yh + parapetTop(b.TH - 0.03 - midY(q + 1, 0))) : b.FT;
-      if (ftA - midY(q, 0) < 0.02 && ftB - midY(q + 1, 0) < 0.02) continue;
-      face('deck', a.QH, b.QH, foot(a, q), ftA, foot(b, q + 1), ftB);
+      // (And eased up to the seam onto the top of the road's own wall where
+      // it carries on past the seam beside the old island: that wall's
+      // parapet stands by its drop to the ground, and where the nose's
+      // stopped at the grass's the wall beyond was cut off at the seam, a
+      // square end 0.45 m over the kerb, by the TPE's nose at 1360.5,595.0.
+      // Evenly, 1 in 12.5 over the grass or 6 m, whichever is longer, as
+      // the wall-top check asks no faster than 1 in 10: eased from its foot
+      // in 6 m it grew 1 in 4, 1356.1,591.0. Over the whole length,
+      // wherever the wall at the seam stands over the nose's own parapet
+      // there: eased only on rows where it stood over that row's, its
+      // first end rose 0.6 m from where the row before had none,
+      // 880.1,2058.2.)
+      // (Where the nose has no parapet of its own it grows from the grass,
+      // its face from just under it; before that, and at the nose's first
+      // row, it has no height, its end under the grass, 0.2 m over the
+      // ground beneath: started on the grass, that end stood 0.86 m over
+      // the ground under the island by the wall-end check's reading,
+      // 1356.9,591.6. At the seam down to its foot, as the road's own wall
+      // beside it goes: stopped at the grass, the faces across the nose
+      // stepped 0.7 m there, 1360.6,596.2.)
+      const vAt = (x: typeof a, q2: number) => Math.max(x.TH, x.yh + parapetTop(x.TH - 0.03 - midY(q2, 0)));
+      // (Only where that wall stands 10 cm and more over the grass at the
+      // seam: at nose 85 it stood 2 cm over, and the grass a row back
+      // higher, and the eased parapet began in the grass, its first end
+      // 0.48 m over the ground beneath, 880.1,2058.2.)
+      const easeOn = lifted && seamWall > vAt(X[n - 1], n - 1) && seamWall - midY(n - 1, 0) > 0.1;
+      const easeL = easeOn ? Math.max(6, (seamWall - midY(n - 1, 0)) * 12.5) : 1;
+      const eased = (x: typeof a, q2: number): [number, number] | null => {
+        if (!easeOn) return null;
+        const v = vAt(x, q2), k = Math.min(1, Math.max(0, (x.s - (sE - easeL)) / easeL));
+        if (v - midY(q2, 0) >= 0.02) return [foot(x, q2), lerp(v, seamWall, k)];
+        const y0 = Math.min(heightAt(x.QH[0], x.QH[1]) + 0.2, midY(q2, 0) - 0.05);
+        if (k <= 0 || q2 === 0) return [y0, y0];
+        return [q2 === n - 1 ? foot(x, q2) : midY(q2, 0) - 0.02, lerp(midY(q2, 0) - 0.02, seamWall, k)];
+      };
+      const eA = eased(a, q), eB = eased(b, q + 1);
+      const ftA = eA ? eA[1] : lifted ? vAt(a, q) : a.FT, ftB = eB ? eB[1] : lifted ? vAt(b, q + 1) : b.FT;
+      const fA = eA ? eA[0] : foot(a, q), fB = eB ? eB[0] : foot(b, q + 1);
+      if (eA && eB ? Math.max(ftA - fA, ftB - fB) < 0.002 : ftA - midY(q, 0) < 0.02 && ftB - midY(q + 1, 0) < 0.02) continue;
+      // (At the seam, carried 3 cm on past it behind the road's own wall:
+      // that wall is cut at the nose's outline, 8 mm off the nose's edge
+      // there, and a slit of sky showed between the two from the slip
+      // road, 1360.5,595.0.)
+      const bL = Math.hypot(b.QH[0] - a.QH[0], b.QH[1] - a.QH[1]) || 1;
+      const bQ: XZ = eB && q + 1 === n - 1 ? [b.QH[0] + ((b.QH[0] - a.QH[0]) / bL) * 0.03, b.QH[1] + ((b.QH[1] - a.QH[1]) / bL) * 0.03] : b.QH;
+      face('deck', a.QH, bQ, fA, ftA, fB, ftB);
       // (Its collider from the island's top up: see noseOver.)
-      face('deck', a.QH, b.QH, midY(q, 0) - 0.02, ftA, midY(q + 1, 0) - 0.02, ftB, true, true);
+      if (Math.max(ftA - midY(q, 0), ftB - midY(q + 1, 0)) > 0) face('deck', a.QH, b.QH, midY(q, 0) - 0.02, Math.max(ftA, midY(q, 0) - 0.02), midY(q + 1, 0) - 0.02, Math.max(ftB, midY(q + 1, 0) - 0.02), true, true);
     }
     // The yellow line, 0.35 m out from the island all round.
     const line: [number, number, number][] = [];
