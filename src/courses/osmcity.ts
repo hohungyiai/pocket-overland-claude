@@ -10363,7 +10363,7 @@ export async function buildPasirRisCourse(
    * slab hanging 0.2-0.26 m over the grass, 1924.0,1632.7 and 1928.96,
    * 1636.9 (the trial map's see-through places, 31 Dec). Down to the ground
    * just past the end, under whatever lies on it (a lawn, a footpath), at
-   * least KERB_SKIRT and at most 0.6 m (further down is a wall's to close).
+   * least KERB_SKIRT; none over a fall of 0.6 m or more (a wall's to close).
    * (skip: an edge the kerb's skirt has faced already.)
    */
   const kerbEndCaps = (acc: Acc, i0: number, side: Acc, ends: { x: number; z: number; dx: number; dz: number }[], skip?: (x: number, z: number) => boolean) => {
@@ -10386,6 +10386,10 @@ export async function buildPasirRisCourse(
         const end = ends.find((n) => Math.hypot(mx - n.x, mz - n.z) < 0.45 && Math.abs(((xj - xi) * n.dx + (zj - zi) * n.dz) / (L || 1)) < 0.5);
         if (!end || (skip && skip(mx, mz))) continue;
         const g = heightAt(mx + end.dx * 0.1, mz + end.dz * 0.1) - 0.03;
+        // (Not over a fall of 0.6 m or more: a raised road's wall or its
+        // deck's end stands under the kerb's end there, and a face on it
+        // fought it for the pixels, 1349.8,1884.8.)
+        if (g < Math.min(yi, yj) - 0.6) continue;
         const fi = Math.max(yi - 0.6, Math.min(yi - KERB_SKIRT, g)), fj = Math.max(yj - 0.6, Math.min(yj - KERB_SKIRT, g));
         const b = side.pos.length / 3;
         side.pos.push(xi, yi, zi, xj, yj, zj, xj, fj, zj, xi, fi, zi);
@@ -14469,14 +14473,25 @@ export async function buildPasirRisCourse(
               // buildings beyond seen under it, 1935.0,1632.8 and
               // 1579.6,1530.2 (the trial map's see-through places, 31 Dec).
               // On the ground only: a deck's edge has its beam. Not over a
-              // fall of a metre or more, which is a wall's to close.)
+              // fall of 0.6 m or more, which is a wall's to close: a face
+              // there fought a kerb's for the pixels, 1839.3,1929.4.)
               if (HEIGHTS_NEW)
                 runs(Q2, j0, j1, (a) => of2[a], (j) => !!mk(j) && !isKerb(j) && mk(j)!.lvl < 0, (_lo, _hi, a, b) => {
                   for (let v = a; v < b; v++) {
                     const mm = mk(of2[v])!;
-                    const [ax, az] = Q2[v], [bx, bz] = Q2[v + 1];
-                    const L = Math.hypot(bx - ax, bz - az);
+                    let [ax, az] = Q2[v], [bx, bz] = Q2[v + 1];
+                    let L = Math.hypot(bx - ax, bz - az);
                     if (L < 0.01) continue;
+                    // (5 cm short of a kerb carrying on from either end: the
+                    // kerb's end face may lie along this edge there, where
+                    // the outline turns at a nose, and the two fought for
+                    // the pixels, 1820.9,1986.5.)
+                    const sa = v === a && isKerb(of2[a] - 1) ? Math.min(0.05, L / 3) : 0, sb = v === b - 1 && isKerb(of2[b - 1] + 1) ? Math.min(0.05, L / 3) : 0;
+                    if (sa || sb) {
+                      const ux = (bx - ax) / L, uz = (bz - az) / L;
+                      [ax, az, bx, bz] = [ax + ux * sa, az + uz * sa, bx - ux * sb, bz - uz * sb];
+                      L -= sa + sb;
+                    }
                     const { nx: sx, nz: sz } = section(Q2, v, 0, Q2.length - 1, undefined, true);
                     // (Out, away from the road: section's normal points onto it, see hY.)
                     let ox = (bz - az) / L, oz = -(bx - ax) / L;
@@ -14501,7 +14516,7 @@ export async function buildPasirRisCourse(
                       const p = P[t], q = P[t + 1];
                       if (!(p[1] === p[1] && q[1] === q[1])) continue;
                       const drop = Math.max(p[1] - p[3], q[1] - q[3]);
-                      if (drop < 0.08 || drop > 1) continue;
+                      if (drop < 0.08 || drop > 0.6) continue;
                       // (Its top 3 mm over the road's edge: 1 cm under it,
                       // as a nose's face, a hairline of sky showed between
                       // the two along the edge, 1935.0,1632.8. Over it, it is
