@@ -5138,18 +5138,28 @@ export async function buildPasirRisCourse(
       }
       if (key === 'lawn' || key === 'verge') {
         // (An island's top, coloured as the ground: see islandSheet. And a
-        // verge eased up to a kerbless road's edge, as the ground.)
-        if (!acc.pos.length) continue;
-        const g = kit.own(new THREE.BufferGeometry());
-        g.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3));
-        g.setAttribute('uv', new THREE.Float32BufferAttribute(acc.uv, 2));
-        g.setAttribute('color', new THREE.Float32BufferAttribute(acc.col, 3));
-        g.setIndex(acc.idx);
-        if (acc.nrm.length === acc.pos.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(acc.nrm, 3));
-        else g.computeVertexNormals();
-        const m = new THREE.Mesh(g, groundMat);
-        m.receiveShadow = true;
-        kit.add(m);
+        // verge eased up to a kerbless road's edge, as the ground. The two
+        // drawn as one mesh where both carry their normals, one draw call:
+        // the checks still read each by its own name.)
+        const both = (['lawn', 'verge'] as AccKey[]).map((k) => accs.get(k)).filter((a): a is Acc => !!a && a.pos.length > 0);
+        const one = both.length === 2 && both.every((a) => a.nrm.length === a.pos.length);
+        if (one) drawn.add('lawn'), drawn.add('verge');
+        for (const a of one ? [both] : acc.pos.length ? [[acc]] : []) {
+          const o = a.length > 1 ? a[0].pos.length / 3 : 0;
+          const pos = a.length > 1 ? a[0].pos.concat(a[1].pos) : a[0].pos, uv = a.length > 1 ? a[0].uv.concat(a[1].uv) : a[0].uv;
+          const col = a.length > 1 ? a[0].col.concat(a[1].col) : a[0].col, nrm = a.length > 1 ? a[0].nrm.concat(a[1].nrm) : a[0].nrm;
+          const idx = a.length > 1 ? a[0].idx.concat(a[1].idx.map((i) => i + o)) : a[0].idx;
+          const g = kit.own(new THREE.BufferGeometry());
+          g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+          g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+          g.setIndex(idx);
+          if (nrm.length === pos.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+          else g.computeVertexNormals();
+          const m = new THREE.Mesh(g, groundMat);
+          m.receiveShadow = true;
+          kit.add(m);
+        }
         cost(`mesh: ${key}`, '', t0);
         continue;
       }
@@ -17360,19 +17370,24 @@ export async function buildPasirRisCourse(
     }
     return surf;
   };
-  const keepSurf = (k: string, a: Acc | undefined, lawn?: Acc, more?: Acc | null) => {
+  const keepSurf = (k: string, ...parts: (Acc | null | undefined)[]) => {
     roadSurf.delete(k);
-    const ap = a?.pos ?? [], ai = a?.idx ?? [], lp = lawn?.pos ?? [], li = lawn?.idx ?? [];
-    // (And the one nose's own tops and wall, its kerbs too: see noseOver.)
-    const mp = more?.pos ?? [], mi = more?.idx ?? [];
-    const pos = new Float32Array(ap.length + lp.length + mp.length);
-    pos.set(ap);
-    pos.set(lp, ap.length);
-    pos.set(mp, ap.length + lp.length);
-    const idx = new Uint32Array(ai.length + li.length + mi.length);
-    idx.set(ai);
-    for (let q = 0, n = ap.length / 3; q < li.length; q++) idx[ai.length + q] = li[q] + n;
-    for (let q = 0, n = (ap.length + lp.length) / 3; q < mi.length; q++) idx[ai.length + li.length + q] = mi[q] + n;
+    // (The road, its lawn, the verge eased up to a kerbless edge (drawn as
+    // ground, so solid as ground: a wheel off a drive rolls down it rather
+    // than through it), and the one nose's own tops and wall, its kerbs
+    // too: see noseOver.)
+    let np = 0, ni = 0;
+    for (const a of parts) if (a) (np += a.pos.length), (ni += a.idx.length);
+    const pos = new Float32Array(np);
+    const idx = new Uint32Array(ni);
+    np = ni = 0;
+    for (const a of parts) {
+      if (!a) continue;
+      pos.set(a.pos, np);
+      for (let q = 0, n = np / 3; q < a.idx.length; q++) idx[ni + q] = a.idx[q] + n;
+      np += a.pos.length;
+      ni += a.idx.length;
+    }
     roadSurf.set(k, { pos, idx });
     if (roadSurf.size > 300) roadSurf.delete(roadSurf.keys().next().value!);
   };
@@ -17400,7 +17415,7 @@ export async function buildPasirRisCourse(
         }
     }
     const ns = noseOver(k, accs);
-    keepSurf(k, accs.get('road'), accs.get('lawn'), ns);
+    keepSurf(k, accs.get('road'), accs.get('lawn'), accs.get('verge'), ns);
     return roadSurf.get(k)!;
   }
   const roadCollider = (surf: { pos: Float32Array; idx: Uint32Array }, kit: TileKit) => {
@@ -17454,7 +17469,7 @@ export async function buildPasirRisCourse(
       }
       if (layer === 'far') {
         const ns = noseOver(`${ti},${tj}`, accs);
-        keepSurf(`${ti},${tj}`, accs.get('road'), accs.get('lawn'), ns);
+        keepSurf(`${ti},${tj}`, accs.get('road'), accs.get('lawn'), accs.get('verge'), ns);
       }
       yield* flush(accs, kit);
     };
