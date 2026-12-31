@@ -14477,7 +14477,7 @@ export async function buildPasirRisCourse(
                     const flip = ox * sx + oz * sz > 0;
                     if (flip) (ox = -ox), (oz = -oz);
                     const n = Math.max(1, Math.ceil(L / 0.5));
-                    // (The road's top there, 3 cm in: what the mark lies on,
+                    // (The road's top there, 1 cm in: what the mark lies on,
                     // ROAD_LIFT under the drawn road, or the outline's own
                     // fill or what else is drawn there, where the edge lies
                     // past the end of its road's strip, across a driveway's
@@ -14486,7 +14486,7 @@ export async function buildPasirRisCourse(
                     // every edge there.)
                     const P: number[][] = [];
                     for (let t = 0; t <= n; t++) {
-                      const x = lerp(ax, bx, t / n), z = lerp(az, bz, t / n), ix = x - ox * 0.03, iz = z - oz * 0.03;
+                      const x = lerp(ax, bx, t / n), z = lerp(az, bz, t / n), ix = x - ox * 0.01, iz = z - oz * 0.01;
                       const hs = [yOn(mm, ix, iz, true) + ROAD_LIFT, fillTrisNow ? fillAt(ix, iz, mm.lvl) : NaN, drawnTopAt(mm, ix, iz) + ROAD_LIFT].filter((h) => h === h);
                       const top = hs.length ? Math.max(...hs) : NaN;
                       P.push([x, hs.length ? Math.min(...hs.filter((h) => top - h < 0.1)) : NaN, z, heightAt(x + ox * 0.1, z + oz * 0.1) - 0.03]);
@@ -14496,11 +14496,13 @@ export async function buildPasirRisCourse(
                       if (!(p[1] === p[1] && q[1] === q[1])) continue;
                       const drop = Math.max(p[1] - p[3], q[1] - q[3]);
                       if (drop < 0.08 || drop > 1) continue;
-                      // (Its top 1 cm under the road's edge, as a nose's
-                      // face: level with it, the two fought for the pixels.)
+                      // (Its top 3 mm over the road's edge: 1 cm under it,
+                      // as a nose's face, a hairline of sky showed between
+                      // the two along the edge, 1935.0,1632.8. Over it, it is
+                      // the road's own colour, and upright to it.)
                       const fp = Math.max(p[1] - 0.6, Math.min(p[1] - KERB_SKIRT, p[3])), fq = Math.max(q[1] - 0.6, Math.min(q[1] - KERB_SKIRT, q[3]));
                       const f0 = roadSide.pos.length / 3;
-                      roadSide.pos.push(p[0], p[1] - 0.01, p[2], q[0], q[1] - 0.01, q[2], q[0], fq, q[2], p[0], fp, p[2]);
+                      roadSide.pos.push(p[0], p[1] + 0.003, p[2], q[0], q[1] + 0.003, q[2], q[0], fq, q[2], p[0], fp, p[2]);
                       roadSide.uv.push(p[0] / 6, p[2] / 6, q[0] / 6, q[2] / 6, q[0] / 6, q[2] / 6, p[0] / 6, p[2] / 6);
                       // (Facing out, one way round: see MAT.roadSide.)
                       if (!flip) roadSide.idx.push(f0, f0 + 1, f0 + 2, f0, f0 + 2, f0 + 3);
