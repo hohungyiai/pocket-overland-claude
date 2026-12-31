@@ -14526,7 +14526,11 @@ export async function buildPasirRisCourse(
                     let ox = (bz - az) / L, oz = -(bx - ax) / L;
                     const flip = ox * sx + oz * sz > 0;
                     if (flip) (ox = -ox), (oz = -oz);
-                    const n = Math.max(1, Math.ceil(L / 0.5));
+                    // (Every 10 cm by a path, so that its ramp (below) ends
+                    // at the path's side: every 50, it stood out past it a
+                    // jagged 25 cm, -1884.4,-462.6.)
+                    const byPath = pathIdx.nearest((ax + bx) / 2, (az + bz) / 2, L / 2 + 4);
+                    const n = Math.max(1, Math.ceil(L / (byPath ? 0.1 : 0.5)));
                     // (The road's top there, 1 cm in: what the mark lies on,
                     // ROAD_LIFT under the drawn road, or the outline's own
                     // fill or what else is drawn there, where the edge lies
