@@ -4639,6 +4639,8 @@ export async function buildPasirRisCourse(
     idx: number[] = [];
     /** (Normals of its own, where given for every point: see islandSheet.) */
     nrm: number[] = [];
+    /** (Pieces drawn in another buffer, but solid with this one: a path's ramp up to a kerbless edge, see keepSurf.) */
+    solid?: Acc;
   }
   /**
    * A strip's cross-section at pts[k] (drawn part lo..hi): the unit vector
@@ -13742,7 +13744,7 @@ export async function buildPasirRisCourse(
     }
     deck.idx = out;
   }
-  const outWork = new Map<string, { rings: OutRing[]; todo: [number, number, number][]; draws: ((kerb: Acc, yellow: Acc, lawn: Acc, side: Acc, roadSide: Acc, verge: Acc) => Generator<void>)[]; linePart?: number[]; segs?: Map<number, number[][]>; kerbRuns?: KerbRun[]; all?: { pts: XZ[]; hole: boolean; lvl: number }[] }>();
+  const outWork = new Map<string, { rings: OutRing[]; todo: [number, number, number][]; draws: ((kerb: Acc, yellow: Acc, lawn: Acc, side: Acc, roadSide: Acc, verge: Acc, get: (k: AccKey) => Acc) => Generator<void>)[]; linePart?: number[]; segs?: Map<number, number[][]>; kerbRuns?: KerbRun[]; all?: { pts: XZ[]; hole: boolean; lvl: number }[] }>();
   const OUT_PARTS = 8;
   const OUT_LINES = 12;
   /** How many places along a side of the outline are asked (one every 4 m or so). */
@@ -14100,7 +14102,7 @@ export async function buildPasirRisCourse(
             const short = (J: number) => J + 1 < Q.length && Math.hypot(Q[J + 1][0] - Q[J][0], Q[J + 1][1] - Q[J][1]) < 0.5;
             while (j1 + 1 <= m && act(j1 + 1) && dr(j1 + 1) === drawIt && j1 - j0 < 12 && (work + cost(j1 + 1) <= 24 || short(j1 + 1))) work += cost(++j1);
             const J0 = j0, J1 = j1;
-            w.draws.push(function* (kerb, yellow, _lawn, side, roadSide, verge) {
+            w.draws.push(function* (kerb, yellow, _lawn, side, roadSide, verge, get) {
               // (Heights where the ground does not lie as the strips drape it,
               // from the surface the side bounds: kerbs at Q's points, lines
               // at Q2's, from Q's point J0 to its point J1 + 1.)
@@ -14566,28 +14568,51 @@ export async function buildPasirRisCourse(
                       const own: XZ = [ox, oz];
                       const dp = t === 0 && sa === 0 ? meet(v > a ? outOf(v - 1) : null, own)! : own;
                       const dq = t === n - 1 && sb === 0 ? meet(own, v + 1 < b ? outOf(v + 1) : null)! : own;
-                      const g0 = verge.pos.length / 3;
-                      const nv: number[] = [];
+                      const vp: number[] = [], nv: number[] = [];
                       for (const [e, d] of [[p, dp], [q, dq]] as [number[], XZ][]) {
                         const fall = e[1] - groundY(e[0] + d[0] * 0.5, e[2] + d[1] * 0.5);
                         const wd = Math.max(0.3, Math.min(1.2, 3 * fall));
                         const fx = e[0] + d[0] * wd, fz = e[2] + d[1] * wd;
-                        verge.pos.push(e[0], e[1] - 0.005, e[2], fx, groundY(fx, fz) - 0.01, fz);
+                        vp.push(e[0], e[1] - 0.005, e[2], fx, groundY(fx, fz) - 0.01, fz);
                         nv.push(fall / wd);
-                        for (const [x, z] of [[e[0], e[2]], [fx, fz]]) {
-                          lawnColour(x, z, vergeCol);
-                          const sh = 0.9 + 0.2 * valueNoise(x / 3.3, z / 3.3, SEED + 11);
-                          verge.col.push(vergeCol.r * sh, vergeCol.g * sh, vergeCol.b * sh);
-                          verge.uv.push(x / DETAIL_M, z / DETAIL_M);
+                      }
+                      // (Where a footpath or cycle path meets the edge, the
+                      // path's own paving ramps up to it instead: in grass, a
+                      // green band cut across the path where it met a
+                      // driveway, 1547.0,1690.0. Solid all the same, with the
+                      // verge: see keepSurf.)
+                      const mx = (vp[0] + vp[3] + vp[6] + vp[9]) / 4, mz = (vp[2] + vp[5] + vp[8] + vp[11]) / 4;
+                      const pr = pathIdx.nearest(mx, mz, 4);
+                      const on = pr && pr.d < PHALF[pr.line] ? paths[pr.line].k : null;
+                      const into = on ? get(on) : verge;
+                      const g0 = into.pos.length / 3;
+                      into.pos.push(...vp);
+                      for (let c = 0; c < 4; c++) {
+                        const x = vp[c * 3], z = vp[c * 3 + 2];
+                        if (on) {
+                          into.uv.push(x / 6, z / 6);
+                          continue;
                         }
+                        lawnColour(x, z, vergeCol);
+                        const sh = 0.9 + 0.2 * valueNoise(x / 3.3, z / 3.3, SEED + 11);
+                        verge.col.push(vergeCol.r * sh, vergeCol.g * sh, vergeCol.b * sh);
+                        verge.uv.push(x / DETAIL_M, z / DETAIL_M);
                       }
                       // (Lit as the ground would be on that slope: up, tipped out by its fall.)
-                      for (const [k, d] of [[0, dp], [1, dq]] as [number, XZ][]) {
-                        const l = Math.hypot(d[0] * nv[k], 1, d[1] * nv[k]);
-                        for (let c = 0; c < 2; c++) verge.nrm.push((d[0] * nv[k]) / l, 1 / l, (d[1] * nv[k]) / l);
+                      if (!on)
+                        for (const [k, d] of [[0, dp], [1, dq]] as [number, XZ][]) {
+                          const l = Math.hypot(d[0] * nv[k], 1, d[1] * nv[k]);
+                          for (let c = 0; c < 2; c++) verge.nrm.push((d[0] * nv[k]) / l, 1 / l, (d[1] * nv[k]) / l);
+                        }
+                      faceUp(into, g0, g0 + 2, g0 + 3);
+                      faceUp(into, g0, g0 + 3, g0 + 1);
+                      if (on) {
+                        const sol = (verge.solid ??= new Acc());
+                        const s0 = sol.pos.length / 3;
+                        sol.pos.push(...vp);
+                        faceUp(sol, s0, s0 + 2, s0 + 3);
+                        faceUp(sol, s0, s0 + 3, s0 + 1);
                       }
-                      faceUp(verge, g0, g0 + 2, g0 + 3);
-                      faceUp(verge, g0, g0 + 3, g0 + 1);
                     }
                   }
                 });
@@ -14696,7 +14721,7 @@ export async function buildPasirRisCourse(
           const verge = acc('verge');
           for (const draw of w.draws) {
             // (Set again each step: the lines lie on the outline's own fills, see fillTrisNow.)
-            const it = draw(kerb, yellow, lawn, side, roadSide, verge);
+            const it = draw(kerb, yellow, lawn, side, roadSide, verge, acc);
             for (;;) {
               fillTrisNow = fillTrisFor(k, fillRings);
               const r = it.next();
@@ -17415,7 +17440,7 @@ export async function buildPasirRisCourse(
         }
     }
     const ns = noseOver(k, accs);
-    keepSurf(k, accs.get('road'), accs.get('lawn'), accs.get('verge'), ns);
+    keepSurf(k, accs.get('road'), accs.get('lawn'), accs.get('verge'), accs.get('verge')?.solid, ns);
     return roadSurf.get(k)!;
   }
   const roadCollider = (surf: { pos: Float32Array; idx: Uint32Array }, kit: TileKit) => {
@@ -17469,7 +17494,7 @@ export async function buildPasirRisCourse(
       }
       if (layer === 'far') {
         const ns = noseOver(`${ti},${tj}`, accs);
-        keepSurf(`${ti},${tj}`, accs.get('road'), accs.get('lawn'), accs.get('verge'), ns);
+        keepSurf(`${ti},${tj}`, accs.get('road'), accs.get('lawn'), accs.get('verge'), accs.get('verge')?.solid, ns);
       }
       yield* flush(accs, kit);
     };
