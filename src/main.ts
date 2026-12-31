@@ -91,6 +91,8 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
 
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const course = await COURSES[courseId](scene, world, RAPIER, { style });
+  // (Start-up timer, shown under the timing graph: see perf.ts.)
+  const courseBuiltAt = performance.now();
   scene.background = new THREE.Color(course.sky.background);
   scene.fog = new THREE.Fog(course.sky.fog, course.sky.fogNear, course.sky.fogFar);
   if (detailed && course.styles) {
@@ -696,7 +698,14 @@ async function start(courseId: CourseId, style: ArtStyle, at: { x: number; z: nu
       // in only between the game's own turns.)
       const at = new THREE.Vector3(c.x, c.y, c.z);
       while (!solid() && !course.idle?.() && performance.now() - t0 < 25) course.update?.(now / 1000, 0, camera.position, at);
-      if (solid()) carHeld = false;
+      if (solid()) {
+        carHeld = false;
+        // (The first let-go is the start: page load to a car that can drive.)
+        if (!perf.start) {
+          perf.start = { solid: performance.now(), map: courseBuiltAt, worker: (globalThis as { __workerReadyAt?: number }).__workerReadyAt };
+          (globalThis as { __startTimes?: unknown }).__startTimes = perf.start;
+        }
+      }
     }
     // (Held, no physics at all: the car stays exactly where it was.)
     if (carHeld) acc = 0;

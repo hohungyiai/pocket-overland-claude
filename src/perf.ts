@@ -1,6 +1,9 @@
 // Tap the fps label to open a frame-timing graph. Each bar is one frame:
 // height = frame time (the dashed line is 16.7 ms, i.e. 60 fps), orange =
 // a frame that ran no physics step, red = a frame over 25 ms (a visible hitch).
+// In its corner, once the car is first let go: how long the game took to start,
+// from the page beginning to load to a car that can drive, and when the
+// page's own map and the background worker's were built.
 export class PerfOverlay {
   private times = new Float32Array(180);
   private steps = new Uint8Array(180);
@@ -10,6 +13,8 @@ export class PerfOverlay {
   private ctx: CanvasRenderingContext2D;
   private label: HTMLElement;
   visible = false;
+  /** Start-up, in ms since the page began loading (set by main.ts). */
+  start: { solid: number; map: number; worker?: number } | null = null;
 
   constructor(parent: HTMLElement, toggle: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -62,6 +67,14 @@ export class PerfOverlay {
     ctx.lineTo(canvas.width, y);
     ctx.stroke();
     ctx.setLineDash([]);
+    // (In the graph's own corner: beside it, the label runs under the speed.)
+    const st = this.start;
+    if (st) {
+      const sec = (ms: number) => (ms / 1000).toFixed(1);
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillStyle = '#fff';
+      ctx.fillText(`start ${sec(st.solid)} s  map ${sec(st.map)}${st.worker !== undefined ? `  worker ${sec(st.worker)}` : ''}`, 8, 24);
+    }
     this.label.textContent = `worst ${worst.toFixed(0)} ms · hitches (>25 ms) in last 10 s: ${this.hitches.length}`;
   }
 }

@@ -17332,7 +17332,11 @@ export async function buildPasirRisCourse(
     worker.onmessage = (e: MessageEvent) => {
       const t0 = performance.now();
       const m = e.data;
-      if (m.t === 'ready') (globalThis as { __workerReadyMs?: number }).__workerReadyMs = m.ms;
+      if (m.t === 'ready') {
+        (globalThis as { __workerReadyMs?: number }).__workerReadyMs = m.ms;
+        // (When, since the page began loading, for the start-up timer: see main.ts.)
+        (globalThis as { __workerReadyAt?: number }).__workerReadyAt = performance.now();
+      }
       else if (m.t === 'failed' || m.t === 'error') return fail(m.why);
       else if (m.t === 'tile') {
         if (m.id < 0) {
