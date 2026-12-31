@@ -5045,7 +5045,7 @@ export async function buildPasirRisCourse(
   ROAD_UNDER.side = THREE.BackSide;
   ROAD_UNDER.polygonOffset = false;
   shared.share('flat:roadUnder', ROAD_UNDER);
-  type AccKey = keyof typeof MAT | 'wall' | 'roof' | 'lawn';
+  type AccKey = keyof typeof MAT | 'wall' | 'roof' | 'lawn' | 'verge';
   // Buffers that look alike, drawn as one mesh a tile: each mesh is a draw
   // call (two with the sun's shadows), and the road sides' own mesh (see
   // MAT.roadSide) took the user's drive by Pasir Ris Street 11, 1591,312,
@@ -5136,8 +5136,9 @@ export async function buildPasirRisCourse(
         cost(`mesh: ${key}`, '', t0);
         continue;
       }
-      if (key === 'lawn') {
-        // (An island's top, coloured as the ground: see islandSheet.)
+      if (key === 'lawn' || key === 'verge') {
+        // (An island's top, coloured as the ground: see islandSheet. And a
+        // verge eased up to a kerbless road's edge, as the ground.)
         if (!acc.pos.length) continue;
         const g = kit.own(new THREE.BufferGeometry());
         g.setAttribute('position', new THREE.Float32BufferAttribute(acc.pos, 3));
@@ -10601,6 +10602,7 @@ export async function buildPasirRisCourse(
   // by square, and looked up afresh each, the colours were a twentieth of
   // the lawn's time.)
   let lcI = NaN, lcJ = NaN, lcA: number[] = [], lcB: number[] = [], lcC: number[] = [], lcD: number[] = [];
+  const vergeCol = new THREE.Color();
   const lawnColour = (x: number, z: number, out: THREE.Color) => {
     const fx = (x - WB.minX) / STEP, fz = (z - WB.minZ) / STEP;
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
@@ -13730,7 +13732,7 @@ export async function buildPasirRisCourse(
     }
     deck.idx = out;
   }
-  const outWork = new Map<string, { rings: OutRing[]; todo: [number, number, number][]; draws: ((kerb: Acc, yellow: Acc, lawn: Acc, side: Acc, roadSide: Acc) => Generator<void>)[]; linePart?: number[]; segs?: Map<number, number[][]>; kerbRuns?: KerbRun[]; all?: { pts: XZ[]; hole: boolean; lvl: number }[] }>();
+  const outWork = new Map<string, { rings: OutRing[]; todo: [number, number, number][]; draws: ((kerb: Acc, yellow: Acc, lawn: Acc, side: Acc, roadSide: Acc, verge: Acc) => Generator<void>)[]; linePart?: number[]; segs?: Map<number, number[][]>; kerbRuns?: KerbRun[]; all?: { pts: XZ[]; hole: boolean; lvl: number }[] }>();
   const OUT_PARTS = 8;
   const OUT_LINES = 12;
   /** How many places along a side of the outline are asked (one every 4 m or so). */
@@ -14088,7 +14090,7 @@ export async function buildPasirRisCourse(
             const short = (J: number) => J + 1 < Q.length && Math.hypot(Q[J + 1][0] - Q[J][0], Q[J + 1][1] - Q[J][1]) < 0.5;
             while (j1 + 1 <= m && act(j1 + 1) && dr(j1 + 1) === drawIt && j1 - j0 < 12 && (work + cost(j1 + 1) <= 24 || short(j1 + 1))) work += cost(++j1);
             const J0 = j0, J1 = j1;
-            w.draws.push(function* (kerb, yellow, _lawn, side, roadSide) {
+            w.draws.push(function* (kerb, yellow, _lawn, side, roadSide, verge) {
               // (Heights where the ground does not lie as the strips drape it,
               // from the surface the side bounds: kerbs at Q's points, lines
               // at Q2's, from Q's point J0 to its point J1 + 1.)
@@ -14477,6 +14479,21 @@ export async function buildPasirRisCourse(
               // there fought a kerb's for the pixels, 1839.3,1929.4.)
               if (HEIGHTS_NEW)
                 runs(Q2, j0, j1, (a) => of2[a], (j) => !!mk(j) && !isKerb(j) && mk(j)!.lvl < 0, (_lo, _hi, a, b) => {
+                  // (Each piece's way out, away from the road: section's
+                  // normal points onto it, see hY. Where two pieces meet, the
+                  // verge's foot goes out between the two: see below.)
+                  const outOf = (v: number): XZ | null => {
+                    const L = Math.hypot(Q2[v + 1][0] - Q2[v][0], Q2[v + 1][1] - Q2[v][1]);
+                    if (L < 1e-3) return null;
+                    const { nx: sx, nz: sz } = section(Q2, v, 0, Q2.length - 1, undefined, true);
+                    const ox = (Q2[v + 1][1] - Q2[v][1]) / L, oz = -(Q2[v + 1][0] - Q2[v][0]) / L;
+                    return ox * sx + oz * sz > 0 ? [-ox, -oz] : [ox, oz];
+                  };
+                  const meet = (p: XZ | null, q: XZ | null): XZ | null => {
+                    if (!p || !q) return p ?? q;
+                    const l = Math.hypot(p[0] + q[0], p[1] + q[1]);
+                    return l < 0.2 ? p : [(p[0] + q[0]) / l, (p[1] + q[1]) / l];
+                  };
                   for (let v = a; v < b; v++) {
                     const mm = mk(of2[v])!;
                     let [ax, az] = Q2[v], [bx, bz] = Q2[v + 1];
@@ -14528,6 +14545,39 @@ export async function buildPasirRisCourse(
                       // (Facing out, one way round: see MAT.roadSide.)
                       if (!flip) roadSide.idx.push(f0, f0 + 1, f0 + 2, f0, f0 + 2, f0 + 3);
                       else roadSide.idx.push(f0, f0 + 2, f0 + 1, f0, f0 + 3, f0 + 2);
+                      // (And the ground eased up to the edge over it, 1 in 3,
+                      // 0.3 to 1.2 m out, coloured as the ground there: with
+                      // the face alone, the driveway stood on a dark plinth
+                      // 0.2-0.3 m over the pavement and the grass, 1935.0,
+                      // 1632.8 (reviewer, 31 Dec). The ground itself is held
+                      // UNDER below every road for SEAL out (see groundAt),
+                      // a lattice too coarse to rise to the edge without
+                      // standing up through the road.)
+                      const own: XZ = [ox, oz];
+                      const dp = t === 0 && sa === 0 ? meet(v > a ? outOf(v - 1) : null, own)! : own;
+                      const dq = t === n - 1 && sb === 0 ? meet(own, v + 1 < b ? outOf(v + 1) : null)! : own;
+                      const g0 = verge.pos.length / 3;
+                      const nv: number[] = [];
+                      for (const [e, d] of [[p, dp], [q, dq]] as [number[], XZ][]) {
+                        const fall = e[1] - groundY(e[0] + d[0] * 0.5, e[2] + d[1] * 0.5);
+                        const wd = Math.max(0.3, Math.min(1.2, 3 * fall));
+                        const fx = e[0] + d[0] * wd, fz = e[2] + d[1] * wd;
+                        verge.pos.push(e[0], e[1] - 0.005, e[2], fx, groundY(fx, fz) - 0.01, fz);
+                        nv.push(fall / wd);
+                        for (const [x, z] of [[e[0], e[2]], [fx, fz]]) {
+                          lawnColour(x, z, vergeCol);
+                          const sh = 0.9 + 0.2 * valueNoise(x / 3.3, z / 3.3, SEED + 11);
+                          verge.col.push(vergeCol.r * sh, vergeCol.g * sh, vergeCol.b * sh);
+                          verge.uv.push(x / DETAIL_M, z / DETAIL_M);
+                        }
+                      }
+                      // (Lit as the ground would be on that slope: up, tipped out by its fall.)
+                      for (const [k, d] of [[0, dp], [1, dq]] as [number, XZ][]) {
+                        const l = Math.hypot(d[0] * nv[k], 1, d[1] * nv[k]);
+                        for (let c = 0; c < 2; c++) verge.nrm.push((d[0] * nv[k]) / l, 1 / l, (d[1] * nv[k]) / l);
+                      }
+                      faceUp(verge, g0, g0 + 2, g0 + 3);
+                      faceUp(verge, g0, g0 + 3, g0 + 1);
                     }
                   }
                 });
@@ -14633,9 +14683,10 @@ export async function buildPasirRisCourse(
           const lawn = acc('lawn');
           const side = acc('kerbFoot');
           const roadSide = acc('roadSide');
+          const verge = acc('verge');
           for (const draw of w.draws) {
             // (Set again each step: the lines lie on the outline's own fills, see fillTrisNow.)
-            const it = draw(kerb, yellow, lawn, side, roadSide);
+            const it = draw(kerb, yellow, lawn, side, roadSide, verge);
             for (;;) {
               fillTrisNow = fillTrisFor(k, fillRings);
               const r = it.next();
