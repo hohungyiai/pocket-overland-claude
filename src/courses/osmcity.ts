@@ -10348,6 +10348,45 @@ export async function buildPasirRisCourse(
         side.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
       }
   };
+  /**
+   * A face down from each end of a kerb drawn into acc from idx i0 on, where
+   * it stops and nothing carries it on (ends: the end's point on its line,
+   * and the way out of it): rule S4. A kerb stopping where a footpath
+   * crosses the verge, or where its stretch ends, stood with its end open,
+   * its top over the grass or the paving past it with nothing under it, a
+   * slab hanging 0.2-0.26 m over the grass, 1924.0,1632.7 and 1928.96,
+   * 1636.9 (the trial map's see-through places, 31 Dec). Down to the ground
+   * just past the end, under whatever lies on it (a lawn, a footpath), at
+   * least KERB_SKIRT and at most 0.6 m (further down is a wall's to close).
+   * (skip: an edge the kerb's skirt has faced already.)
+   */
+  const kerbEndCaps = (acc: Acc, i0: number, side: Acc, ends: { x: number; z: number; dx: number; dz: number }[], skip?: (x: number, z: number) => boolean) => {
+    if (!ends.length) return;
+    const P = acc.pos, I = acc.idx;
+    const key = (i: number) => `${Math.round(P[3 * i] * 1000)},${Math.round(P[3 * i + 2] * 1000)}`;
+    const ek = (i: number, j: number) => {
+      const a = key(i), b = key(j);
+      return a < b ? a + '|' + b : b + '|' + a;
+    };
+    const seen = new Map<string, number>();
+    for (let t = i0; t < I.length; t += 3) for (let e = 0; e < 3; e++) { const k = ek(I[t + e], I[t + (e + 1) % 3]); seen.set(k, (seen.get(k) ?? 0) + 1); }
+    for (let t = i0; t < I.length; t += 3)
+      for (let e = 0; e < 3; e++) {
+        const i = I[t + e], j = I[t + (e + 1) % 3];
+        if (seen.get(ek(i, j)) !== 1 || key(i) === key(j)) continue;
+        const [xi, yi, zi, xj, yj, zj] = [P[3 * i], P[3 * i + 1], P[3 * i + 2], P[3 * j], P[3 * j + 1], P[3 * j + 2]];
+        const mx = (xi + xj) / 2, mz = (zi + zj) / 2, L = Math.hypot(xj - xi, zj - zi);
+        // (Across the kerb at one of its ends, not along it.)
+        const end = ends.find((n) => Math.hypot(mx - n.x, mz - n.z) < 0.45 && Math.abs(((xj - xi) * n.dx + (zj - zi) * n.dz) / (L || 1)) < 0.5);
+        if (!end || (skip && skip(mx, mz))) continue;
+        const g = heightAt(mx + end.dx * 0.1, mz + end.dz * 0.1) - 0.03;
+        const fi = Math.max(yi - 0.6, Math.min(yi - KERB_SKIRT, g)), fj = Math.max(yj - 0.6, Math.min(yj - KERB_SKIRT, g));
+        const b = side.pos.length / 3;
+        side.pos.push(xi, yi, zi, xj, yj, zj, xj, fj, zj, xi, fi, zi);
+        side.uv.push(xi + zi, yi, xj + zj, yj, xj + zj, fj, xi + zi, fi);
+        side.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      }
+  };
   const holeFillMesh = (ring: XZ[], lvl: number, holes: XZ[][] = []) => {
     // (Its corners as triangulateShape leaves them: it drops a ring's last
     // point where it repeats its first.)
@@ -13681,7 +13720,7 @@ export async function buildPasirRisCourse(
     }
     deck.idx = out;
   }
-  const outWork = new Map<string, { rings: OutRing[]; todo: [number, number, number][]; draws: ((kerb: Acc, yellow: Acc, lawn: Acc, side: Acc) => Generator<void>)[]; linePart?: number[]; segs?: Map<number, number[][]>; kerbRuns?: KerbRun[]; all?: { pts: XZ[]; hole: boolean; lvl: number }[] }>();
+  const outWork = new Map<string, { rings: OutRing[]; todo: [number, number, number][]; draws: ((kerb: Acc, yellow: Acc, lawn: Acc, side: Acc, roadSide: Acc) => Generator<void>)[]; linePart?: number[]; segs?: Map<number, number[][]>; kerbRuns?: KerbRun[]; all?: { pts: XZ[]; hole: boolean; lvl: number }[] }>();
   const OUT_PARTS = 8;
   const OUT_LINES = 12;
   /** How many places along a side of the outline are asked (one every 4 m or so). */
@@ -14039,7 +14078,7 @@ export async function buildPasirRisCourse(
             const short = (J: number) => J + 1 < Q.length && Math.hypot(Q[J + 1][0] - Q[J][0], Q[J + 1][1] - Q[J][1]) < 0.5;
             while (j1 + 1 <= m && act(j1 + 1) && dr(j1 + 1) === drawIt && j1 - j0 < 12 && (work + cost(j1 + 1) <= 24 || short(j1 + 1))) work += cost(++j1);
             const J0 = j0, J1 = j1;
-            w.draws.push(function* (kerb, yellow, _lawn, side) {
+            w.draws.push(function* (kerb, yellow, _lawn, side, roadSide) {
               // (Heights where the ground does not lie as the strips drape it,
               // from the surface the side bounds: kerbs at Q's points, lines
               // at Q2's, from Q's point J0 to its point J1 + 1.)
@@ -14377,13 +14416,25 @@ export async function buildPasirRisCourse(
                     const ry = stripTop(r, Q2[j][0], Q2[j][1]);
                     if (ry === ry && hK2[j] - KERB_UP - ry > 0.05) high = true;
                   }
+                  const onOwn = (x: number, z: number) => {
+                    let on = false;
+                    roads.each(x, z, 12, (o, seg, u, dd) => void (!on && own.has(o) && dd <= drawnHalf(o, seg, u) + 0.12 && (on = true)));
+                    return on;
+                  };
                   if (up) kerbSkirt(kerb, i0, side);
-                  else if (high)
-                    kerbSkirt(kerb, i0, side, (x, z) => {
-                      let on = false;
-                      roads.each(x, z, 12, (o, seg, u, dd) => void (!on && own.has(o) && dd <= drawnHalf(o, seg, u) + 0.12 && (on = true)));
-                      return on;
-                    });
+                  else if (high) kerbSkirt(kerb, i0, side, onOwn);
+                  // (Its ends, where it stops with nothing carrying it on: not
+                  // where it runs on into the next run or the next tile.)
+                  if (!up) {
+                    const ends: { x: number; z: number; dx: number; dz: number }[] = [];
+                    const out = (p: XZ, q: XZ) => {
+                      const L = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1;
+                      ends.push({ x: p[0], z: p[1], dx: (p[0] - q[0]) / L, dz: (p[1] - q[1]) / L });
+                    };
+                    if (!(a === j0 && isKerb(J0 - 1))) out(Q2[a], Q2[a + 1]);
+                    if (!(b - 1 === j1 && isKerb(J1 + 1))) out(Q2[b], Q2[b - 1]);
+                    kerbEndCaps(kerb, i0, side, ends, high ? onOwn : undefined);
+                  }
                 } else {
                   const i0 = kerb.idx.length;
                   strip(kerb, Q2, qc2, a, b, (0.03 - lipOff) / 2, 0.07, { lo, hi, off: (0.03 + lipOff) / 2, yAt: (j) => hK2[j], bisect: true, yXZ });
@@ -14404,6 +14455,59 @@ export async function buildPasirRisCourse(
                   if (p[2] === p[2] && q[2] === q[2]) ko.push([p[0], p[1], p[2], q[0], q[1], q[2], (p[3] + q[3]) / ol, (p[4] + q[4]) / ol, p[5], p[6], q[5], q[6]]);
                 }
               });
+              // (A road's edge with no kerb, a driveway's or a service
+              // road's, where it stands over the ground past it: a face down
+              // to the ground, as a kerb's side has, rule S4. With the new
+              // heights such roads stand 0.2-0.3 m over the grass beside
+              // them with nothing under their edge, the grass and the
+              // buildings beyond seen under it, 1935.0,1632.8 and
+              // 1579.6,1530.2 (the trial map's see-through places, 31 Dec).
+              // On the ground only: a deck's edge has its beam. Not over a
+              // fall of a metre or more, which is a wall's to close.)
+              if (HEIGHTS_NEW)
+                runs(Q2, j0, j1, (a) => of2[a], (j) => !!mk(j) && !isKerb(j) && mk(j)!.lvl < 0, (_lo, _hi, a, b) => {
+                  for (let v = a; v < b; v++) {
+                    const mm = mk(of2[v])!;
+                    const [ax, az] = Q2[v], [bx, bz] = Q2[v + 1];
+                    const L = Math.hypot(bx - ax, bz - az);
+                    if (L < 0.01) continue;
+                    const { nx: sx, nz: sz } = section(Q2, v, 0, Q2.length - 1, undefined, true);
+                    // (Out, away from the road: section's normal points onto it, see hY.)
+                    let ox = (bz - az) / L, oz = -(bx - ax) / L;
+                    const flip = ox * sx + oz * sz > 0;
+                    if (flip) (ox = -ox), (oz = -oz);
+                    const n = Math.max(1, Math.ceil(L / 0.5));
+                    // (The road's top there, 3 cm in: what the mark lies on,
+                    // ROAD_LIFT under the drawn road, or the outline's own
+                    // fill or what else is drawn there, where the edge lies
+                    // past the end of its road's strip, across a driveway's
+                    // mouth, 1924.6,1633.0 and 2037.5,1602.3. The lowest of
+                    // them within 10 cm of the top: the face's top under
+                    // every edge there.)
+                    const P: number[][] = [];
+                    for (let t = 0; t <= n; t++) {
+                      const x = lerp(ax, bx, t / n), z = lerp(az, bz, t / n), ix = x - ox * 0.03, iz = z - oz * 0.03;
+                      const hs = [yOn(mm, ix, iz, true) + ROAD_LIFT, fillTrisNow ? fillAt(ix, iz, mm.lvl) : NaN, drawnTopAt(mm, ix, iz) + ROAD_LIFT].filter((h) => h === h);
+                      const top = hs.length ? Math.max(...hs) : NaN;
+                      P.push([x, hs.length ? Math.min(...hs.filter((h) => top - h < 0.1)) : NaN, z, heightAt(x + ox * 0.1, z + oz * 0.1) - 0.03]);
+                    }
+                    for (let t = 0; t < n; t++) {
+                      const p = P[t], q = P[t + 1];
+                      if (!(p[1] === p[1] && q[1] === q[1])) continue;
+                      const drop = Math.max(p[1] - p[3], q[1] - q[3]);
+                      if (drop < 0.08 || drop > 1) continue;
+                      // (Its top 1 cm under the road's edge, as a nose's
+                      // face: level with it, the two fought for the pixels.)
+                      const fp = Math.max(p[1] - 0.6, Math.min(p[1] - KERB_SKIRT, p[3])), fq = Math.max(q[1] - 0.6, Math.min(q[1] - KERB_SKIRT, q[3]));
+                      const f0 = roadSide.pos.length / 3;
+                      roadSide.pos.push(p[0], p[1] - 0.01, p[2], q[0], q[1] - 0.01, q[2], q[0], fq, q[2], p[0], fp, p[2]);
+                      roadSide.uv.push(p[0] / 6, p[2] / 6, q[0] / 6, q[2] / 6, q[0] / 6, q[2] / 6, p[0] / 6, p[2] / 6);
+                      // (Facing out, one way round: see MAT.roadSide.)
+                      if (!flip) roadSide.idx.push(f0, f0 + 1, f0 + 2, f0, f0 + 2, f0 + 3);
+                      else roadSide.idx.push(f0, f0 + 2, f0 + 1, f0, f0 + 3, f0 + 2);
+                    }
+                  }
+                });
               yield;
               // (Round an island's point between two roads at different
               // heights each corner of the line on what is drawn at that
@@ -14505,9 +14609,10 @@ export async function buildPasirRisCourse(
           const yellow = acc('yellow');
           const lawn = acc('lawn');
           const side = acc('kerbFoot');
+          const roadSide = acc('roadSide');
           for (const draw of w.draws) {
             // (Set again each step: the lines lie on the outline's own fills, see fillTrisNow.)
-            const it = draw(kerb, yellow, lawn, side);
+            const it = draw(kerb, yellow, lawn, side, roadSide);
             for (;;) {
               fillTrisNow = fillTrisFor(k, fillRings);
               const r = it.next();
