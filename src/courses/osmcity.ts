@@ -4080,6 +4080,8 @@ export async function buildPasirRisCourse(
   let islandFill: (x: number, z: number, lawn?: boolean) => number = () => -Infinity;
   /** How far a road's drawn surface lies above its own height. */
   const ROAD_LIFT = 0.09;
+  /** Round the paving's outer corners too, as an island's (see roundCorners); ?cornersout=0 for today's. */
+  const CORNERS_OUT = new URLSearchParams(pageSearch()).get('cornersout') !== '0';
   const sealHits: { line: number; seg: number; u: number; d: number; half: number; s: number; used?: boolean }[] = [];
   /** (Each road piece's edge heights as drawn, for heightAt: worked out once. By road, point, side and the piece whose normal it is.) */
   const edgeHMemo = new Map<number, number>();
@@ -9524,7 +9526,11 @@ export async function buildPasirRisCourse(
       // (Not a small island of six corners or fewer: E85's thin spike,
       // -798.6,1028.7, cut back, left the ground between the two roads'
       // strips past it bare, a green line that its kerb had covered.)
-      if (Clipper.area(r) < 0 && r.length > 6) roundCorners(r, cuts);
+      // (And the paving's outer edge too, a verge's corner jutting into
+      // the paving where a road bends: left square, its kerb turned 65 to
+      // 136 degrees at one point, 1150.7,2337.6 and 2355.9,2452.7, the
+      // trial map's island corners, 31 Dec.)
+      if (Clipper.area(r) < 0 ? r.length > 6 : CORNERS_OUT) roundCorners(r, cuts);
       // (Nor a sliver, paved or not, where two pieces of paving all but
       // meet: under 0.6 m wide on average, area against length round.)
       let round = 0;
