@@ -14618,37 +14618,82 @@ export async function buildPasirRisCourse(
                       // green band cut across the path where it met a
                       // driveway, 1547.0,1690.0. Solid all the same, with the
                       // verge: see keepSurf.)
+                      // (Cut along the path's two sides, the part between
+                      // them paved and the rest grass: paved whole where its
+                      // middle lay on the path, the ramp stood out past the
+                      // path's side in a square notch up to 0.6 m where the
+                      // path met the edge aslant, -1884.9,-462.6 (reviewer,
+                      // 31 Dec).)
                       const mx = (vp[0] + vp[3] + vp[6] + vp[9]) / 4, mz = (vp[2] + vp[5] + vp[8] + vp[11]) / 4;
+                      // (Each corner x, y, z and its normal; round the piece p's edge, p's foot, q's foot, q's edge.)
+                      const lit = (k: number, d: XZ) => {
+                        const l = Math.hypot(d[0] * nv[k], 1, d[1] * nv[k]);
+                        return [(d[0] * nv[k]) / l, 1 / l, (d[1] * nv[k]) / l];
+                      };
+                      const np = lit(0, dp), nq = lit(1, dq);
+                      let polys: { pts: number[][]; k: string | null }[] = [
+                        { pts: [[...vp.slice(0, 3), ...np], [...vp.slice(3, 6), ...np], [...vp.slice(9, 12), ...nq], [...vp.slice(6, 9), ...nq]], k: null },
+                      ];
                       const pr = pathIdx.nearest(mx, mz, 4);
-                      const on = pr && pr.d < PHALF[pr.line] ? paths[pr.line].k : null;
-                      const into = on ? get(on) : verge;
-                      const g0 = into.pos.length / 3;
-                      into.pos.push(...vp);
-                      for (let c = 0; c < 4; c++) {
-                        const x = vp[c * 3], z = vp[c * 3 + 2];
-                        if (on) {
-                          into.uv.push(x / 6, z / 6);
-                          continue;
+                      if (pr && pr.d < PHALF[pr.line] + 1.5) {
+                        const pl = paths[pr.line].pts, a = pl[pr.seg], b = pl[(pr.seg + 1) % pl.length];
+                        const sl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / sl, uz = (b[1] - a[1]) / sl, hw = PHALF[pr.line];
+                        // (The piece's part where h(c) >= 0, or where it is under 0.)
+                        const cut = (pts: number[][], h: (c: number[]) => number, keepOver: boolean) => {
+                          const o: number[][] = [];
+                          for (let i = 0; i < pts.length; i++) {
+                            const c = pts[i], e = pts[(i + 1) % pts.length], hc = h(c), he = h(e);
+                            if (hc >= 0 === keepOver) o.push(c);
+                            if (hc >= 0 !== he >= 0) {
+                              const f = hc / (hc - he);
+                              o.push(c.map((v, j) => v + (e[j] - v) * f));
+                            }
+                          }
+                          return o;
+                        };
+                        // (Off the path's line each way, and, where the path
+                        // ends on this segment, past its end: the path's own
+                        // paving no further than it goes.)
+                        const shut = pl.length > 2 && pl[0][0] === pl[pl.length - 1][0] && pl[0][1] === pl[pl.length - 1][1];
+                        const sides: ((c: number[]) => number)[] = [
+                          (c) => (c[0] - a[0]) * -uz + (c[2] - a[1]) * ux - hw,
+                          (c) => -hw - ((c[0] - a[0]) * -uz + (c[2] - a[1]) * ux),
+                        ];
+                        if (!shut && pr.seg === 0) sides.push((c) => -hw - ((c[0] - a[0]) * ux + (c[2] - a[1]) * uz));
+                        if (!shut && pr.seg === pl.length - 2) sides.push((c) => (c[0] - a[0]) * ux + (c[2] - a[1]) * uz - sl - hw);
+                        let rest = polys[0].pts;
+                        polys = [];
+                        for (const h of sides) {
+                          polys.push({ pts: cut(rest, h, true), k: null });
+                          rest = cut(rest, h, false);
                         }
-                        lawnColour(x, z, vergeCol);
-                        const sh = 0.9 + 0.2 * valueNoise(x / 3.3, z / 3.3, SEED + 11);
-                        verge.col.push(vergeCol.r * sh, vergeCol.g * sh, vergeCol.b * sh);
-                        verge.uv.push(x / DETAIL_M, z / DETAIL_M);
+                        polys.push({ pts: rest, k: paths[pr.line].k });
                       }
-                      // (Lit as the ground would be on that slope: up, tipped out by its fall.)
-                      if (!on)
-                        for (const [k, d] of [[0, dp], [1, dq]] as [number, XZ][]) {
-                          const l = Math.hypot(d[0] * nv[k], 1, d[1] * nv[k]);
-                          for (let c = 0; c < 2; c++) verge.nrm.push((d[0] * nv[k]) / l, 1 / l, (d[1] * nv[k]) / l);
+                      for (const { pts, k: on } of polys) {
+                        if (pts.length < 3) continue;
+                        const into = on ? get(on as AccKey) : verge;
+                        const g0 = into.pos.length / 3;
+                        for (const c of pts) {
+                          into.pos.push(c[0], c[1], c[2]);
+                          if (on) {
+                            into.uv.push(c[0] / 6, c[2] / 6);
+                            continue;
+                          }
+                          lawnColour(c[0], c[2], vergeCol);
+                          const sh = 0.9 + 0.2 * valueNoise(c[0] / 3.3, c[2] / 3.3, SEED + 11);
+                          verge.col.push(vergeCol.r * sh, vergeCol.g * sh, vergeCol.b * sh);
+                          verge.uv.push(c[0] / DETAIL_M, c[2] / DETAIL_M);
+                          // (Lit as the ground would be on that slope: up, tipped out by its fall.)
+                          const l = Math.hypot(c[3], c[4], c[5]) || 1;
+                          verge.nrm.push(c[3] / l, c[4] / l, c[5] / l);
                         }
-                      faceUp(into, g0, g0 + 2, g0 + 3);
-                      faceUp(into, g0, g0 + 3, g0 + 1);
-                      if (on) {
-                        const sol = (verge.solid ??= new Acc());
-                        const s0 = sol.pos.length / 3;
-                        sol.pos.push(...vp);
-                        faceUp(sol, s0, s0 + 2, s0 + 3);
-                        faceUp(sol, s0, s0 + 3, s0 + 1);
+                        for (let i = 1; i + 1 < pts.length; i++) faceUp(into, g0, g0 + i, g0 + i + 1);
+                        if (on) {
+                          const sol = (verge.solid ??= new Acc());
+                          const s0 = sol.pos.length / 3;
+                          for (const c of pts) sol.pos.push(c[0], c[1], c[2]);
+                          for (let i = 1; i + 1 < pts.length; i++) faceUp(sol, s0, s0 + i, s0 + i + 1);
+                        }
                       }
                     }
                   }
