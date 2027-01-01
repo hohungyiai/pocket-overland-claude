@@ -14610,7 +14610,11 @@ export async function buildPasirRisCourse(
                         const fall = e[1] - groundY(e[0] + d[0] * 0.5, e[2] + d[1] * 0.5);
                         const wd = Math.max(0.3, Math.min(1.2, 3 * fall));
                         const fx = e[0] + d[0] * wd, fz = e[2] + d[1] * wd;
-                        vp.push(e[0], e[1] - 0.005, e[2], fx, groundY(fx, fz) - 0.01, fz);
+                        // (Its top at the face's, 3 mm over the edge: 5 mm
+                        // under it, the face's dark top showed as a line
+                        // along pale paving from low, 2146.5,1974.7
+                        // (reviewer, 1 Jan).)
+                        vp.push(e[0], e[1] + 0.003, e[2], fx, groundY(fx, fz) - 0.01, fz);
                         nv.push(fall / wd);
                       }
                       // (Where a footpath or cycle path meets the edge, the
