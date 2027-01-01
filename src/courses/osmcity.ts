@@ -14778,7 +14778,12 @@ export async function buildPasirRisCourse(
                 // under the strips, and not over it as laid straight: the
                 // line's inner edge reached 1 cm onto it and stood 5 cm over
                 // it, 481.7,1218.4.)
-                if (cutY.has(k) && !(t0 === t0) && !strips) {
+                // (Nor on a junction's pad laid on the ground, draped, not
+                // level, and so not among the pads above: one reached 0.2 m
+                // in over the corner's round, and the line, let down onto
+                // the corner's paving, lay 7 mm under the pad, a bite out of
+                // its inner edge, 1517.9,798.0.)
+                if (cutY.has(k) && !(t0 === t0) && !strips && !drapedPadAt(x, z, 0.25)) {
                   const f = hs.filter((h) => h < (yLin ?? hY[k]) && h > (yLin ?? hY[k]) - 0.04);
                   if (f.length) return Math.max(...f);
                 }
