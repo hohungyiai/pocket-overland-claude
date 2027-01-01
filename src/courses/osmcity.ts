@@ -9138,7 +9138,7 @@ export async function buildPasirRisCourse(
       for (let j = Math.floor((z - r) / 4); j <= Math.floor((z + r) / 4); j++) for (const [cx, cz] of cutCorners.get(i * 100003 + j) ?? []) if (Math.hypot(cx - x, cz - z) < r) return true;
     return false;
   };
-  const roundCorners = (r: Path64, cuts: Path64[]) => {
+  const roundCorners = (r: Path64, cuts: Path64[], under = 0) => {
     const N = r.length;
     if (N < 3) return;
     const out: Path64[number][] = [];
@@ -9168,7 +9168,22 @@ export async function buildPasirRisCourse(
         out.push(P);
         piece.push(new Point64(P.x, P.y));
       }
-      piece.push(new Point64(b.x, b.y));
+      if (under > 0) {
+        // (And on, under the paving past the corner's two old sides: its
+        // paving lies a little under the road's, and from the piece's side
+        // the eye saw in under the road's edge along them, to the ground,
+        // a green hairline from the kerb to the yellow line at
+        // -2377.9,1909.5 and -70.1,-333.7 (the outer ring's corners, 1 Jan).
+        // The paving keeps to Clipper's left: out into it is the left of
+        // each side.)
+        const nax = (-uy / la) * under, nay = (ux / la) * under, ncx = (-wy / lc) * under, ncy = (wx / lc) * under;
+        // (The corner's own point out along both, mitred: the sides meet
+        // at under 135 degrees here, t > 45.)
+        const s = Math.min(4, 1 / (1 + (ux * wx + uy * wy) / (la * lc)));
+        piece.push(new Point64(Math.round(p2x + ncx), Math.round(p2y + ncy)));
+        piece.push(new Point64(Math.round(b.x + (nax + ncx) * s), Math.round(b.y + (nay + ncy) * s)));
+        piece.push(new Point64(Math.round(p0x + nax), Math.round(p0y + nay)));
+      } else piece.push(new Point64(b.x, b.y));
       cuts.push(piece);
       const cx = b.x / OUT_S, cz = b.y / OUT_S, ck = Math.floor(cx / 4) * 100003 + Math.floor(cz / 4);
       (cutCorners.get(ck) ?? cutCorners.set(ck, []).get(ck)!).push([cx, cz]);
@@ -9543,7 +9558,7 @@ export async function buildPasirRisCourse(
       // the paving where a road bends: left square, its kerb turned 65 to
       // 136 degrees at one point, 1150.7,2337.6 and 2355.9,2452.7, the
       // trial map's island corners, 31 Dec.)
-      if (Clipper.area(r) < 0 ? r.length > 6 : CORNERS_OUT) roundCorners(r, cuts);
+      if (Clipper.area(r) < 0 ? r.length > 6 : CORNERS_OUT) roundCorners(r, cuts, Clipper.area(r) < 0 ? 0 : 0.25 * OUT_S);
       // (Nor a sliver, paved or not, where two pieces of paving all but
       // meet: under 0.6 m wide on average, area against length round.)
       let round = 0;
