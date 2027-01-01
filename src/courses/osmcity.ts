@@ -14583,13 +14583,24 @@ export async function buildPasirRisCourse(
                       if (!(p[1] === p[1] && q[1] === q[1])) continue;
                       const drop = Math.max(p[1] - p[3], q[1] - q[3]);
                       if (drop < 0.08 || drop > 0.6) continue;
+                      // (The face's top, and the ground eased up to it, 3 mm
+                      // over the edge; but 12 mm under a road's strip where
+                      // one reaches on out over the edge: 3 mm under the
+                      // strip, the two flickered, -1670.5,-891.0; left out
+                      // there, the strip reaching on only a little, holes
+                      // opened in the ground beyond it, -609.9,672.7.)
+                      const topAt = (e: number[]) => {
+                        const ot = drawnTopAt(mm, e[0] + ox * 0.05, e[2] + oz * 0.05);
+                        return ot === ot && Math.abs(ot + ROAD_LIFT - e[1]) < 0.1 ? Math.min(e[1] + 0.003, ot + ROAD_LIFT - 0.012) : e[1] + 0.003;
+                      };
+                      const tp = topAt(p), tq = topAt(q);
                       // (Its top 3 mm over the road's edge: 1 cm under it,
                       // as a nose's face, a hairline of sky showed between
                       // the two along the edge, 1935.0,1632.8. Over it, it is
                       // the road's own colour, and upright to it.)
                       const fp = Math.max(p[1] - 0.6, Math.min(p[1] - KERB_SKIRT, p[3])), fq = Math.max(q[1] - 0.6, Math.min(q[1] - KERB_SKIRT, q[3]));
                       const f0 = roadSide.pos.length / 3;
-                      roadSide.pos.push(p[0], p[1] + 0.003, p[2], q[0], q[1] + 0.003, q[2], q[0], fq, q[2], p[0], fp, p[2]);
+                      roadSide.pos.push(p[0], tp, p[2], q[0], tq, q[2], q[0], fq, q[2], p[0], fp, p[2]);
                       roadSide.uv.push(p[0] / 6, p[2] / 6, q[0] / 6, q[2] / 6, q[0] / 6, q[2] / 6, p[0] / 6, p[2] / 6);
                       // (Facing out, one way round: see MAT.roadSide.)
                       if (!flip) roadSide.idx.push(f0, f0 + 1, f0 + 2, f0, f0 + 2, f0 + 3);
@@ -14606,15 +14617,14 @@ export async function buildPasirRisCourse(
                       const dp = t === 0 && sa === 0 ? meet(v > a ? outOf(v - 1) : null, own)! : own;
                       const dq = t === n - 1 && sb === 0 ? meet(own, v + 1 < b ? outOf(v + 1) : null)! : own;
                       const vp: number[] = [], nv: number[] = [];
-                      for (const [e, d] of [[p, dp], [q, dq]] as [number[], XZ][]) {
+                      for (const [e, d, et] of [[p, dp, tp], [q, dq, tq]] as [number[], XZ, number][]) {
                         const fall = e[1] - groundY(e[0] + d[0] * 0.5, e[2] + d[1] * 0.5);
                         const wd = Math.max(0.3, Math.min(1.2, 3 * fall));
                         const fx = e[0] + d[0] * wd, fz = e[2] + d[1] * wd;
-                        // (Its top at the face's, 3 mm over the edge: 5 mm
-                        // under it, the face's dark top showed as a line
-                        // along pale paving from low, 2146.5,1974.7
-                        // (reviewer, 1 Jan).)
-                        vp.push(e[0], e[1] + 0.003, e[2], fx, groundY(fx, fz) - 0.01, fz);
+                        // (Its top at the face's: 5 mm under it, the face's
+                        // dark top showed as a line along pale paving from
+                        // low, 2146.5,1974.7 (reviewer, 1 Jan).)
+                        vp.push(e[0], et, e[2], fx, groundY(fx, fz) - 0.01, fz);
                         nv.push(fall / wd);
                       }
                       // (Where a footpath or cycle path meets the edge, the
