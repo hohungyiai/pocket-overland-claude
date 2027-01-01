@@ -9138,7 +9138,15 @@ export async function buildPasirRisCourse(
       for (let j = Math.floor((z - r) / 4); j <= Math.floor((z + r) / 4); j++) for (const [cx, cz] of cutCorners.get(i * 100003 + j) ?? []) if (Math.hypot(cx - x, cz - z) < r) return true;
     return false;
   };
-  const roundCorners = (r: Path64, cuts: Path64[], under = 0) => {
+  /** (Is there a kerbed road's edge within 2 m of (x, z): see roundCorners.) */
+  const cornerKerbed = (x: number, z: number) => {
+    let k = false;
+    roads.each(x, z, 30, (o, _seg, _u, dd) => {
+      if (!k && dd <= EHALF[o] + 2 && (kerbedRoad(edges[o]) || hasProfile[o])) k = true;
+    });
+    return k;
+  };
+  const roundCorners = (r: Path64, cuts: Path64[], under = 0, kerbed?: (x: number, z: number) => boolean) => {
     const N = r.length;
     if (N < 3) return;
     const out: Path64[number][] = [];
@@ -9152,6 +9160,14 @@ export async function buildPasirRisCourse(
       // end roundTips laid, and its corner a 2 cm curve turning 12 degrees
       // a point, a kink 1.3 m from the point at 46.7,800.5.)
       if (t <= Math.PI / 4 || la < 0.3 * OUT_S || lc < 0.3 * OUT_S) {
+        out.push(b);
+        continue;
+      }
+      // (Nor a corner with no kerb round it, only a drive's or a lane's
+      // edge: no kerb turns there, and its round's paving, laid 2.5 cm
+      // under the road, stood as a step in the grass's edge at each end of
+      // the round, 1532.2,-262.5.)
+      if (kerbed && !kerbed(b.x / OUT_S, b.y / OUT_S)) {
         out.push(b);
         continue;
       }
@@ -9558,7 +9574,9 @@ export async function buildPasirRisCourse(
       // the paving where a road bends: left square, its kerb turned 65 to
       // 136 degrees at one point, 1150.7,2337.6 and 2355.9,2452.7, the
       // trial map's island corners, 31 Dec.)
-      if (Clipper.area(r) < 0 ? r.length > 6 : CORNERS_OUT) roundCorners(r, cuts, Clipper.area(r) < 0 ? 0 : 0.25 * OUT_S);
+      if (Clipper.area(r) < 0) {
+        if (r.length > 6) roundCorners(r, cuts);
+      } else if (CORNERS_OUT) roundCorners(r, cuts, 0.25 * OUT_S, cornerKerbed);
       // (Nor a sliver, paved or not, where two pieces of paving all but
       // meet: under 0.6 m wide on average, area against length round.)
       let round = 0;
