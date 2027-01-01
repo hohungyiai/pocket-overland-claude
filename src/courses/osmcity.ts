@@ -14683,9 +14683,10 @@ export async function buildPasirRisCourse(
                           const sh = 0.9 + 0.2 * valueNoise(c[0] / 3.3, c[2] / 3.3, SEED + 11);
                           verge.col.push(vergeCol.r * sh, vergeCol.g * sh, vergeCol.b * sh);
                           verge.uv.push(c[0] / DETAIL_M, c[2] / DETAIL_M);
-                          // (Lit as the ground would be on that slope: up, tipped out by its fall.)
-                          const l = Math.hypot(c[3], c[4], c[5]) || 1;
-                          verge.nrm.push(c[3] / l, c[4] / l, c[5] / l);
+                          // (Lit as the ground would be on that slope: up, tipped out by its fall.
+                          // A cut's corner takes its sides' normal as it lies between them: the
+                          // shader makes it whole.)
+                          verge.nrm.push(c[3], c[4], c[5]);
                         }
                         for (let i = 1; i + 1 < pts.length; i++) faceUp(into, g0, g0 + i, g0 + i + 1);
                         if (on) {
