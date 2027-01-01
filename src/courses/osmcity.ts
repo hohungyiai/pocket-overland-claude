@@ -14539,6 +14539,8 @@ export async function buildPasirRisCourse(
                     const l = Math.hypot(p[0] + q[0], p[1] + q[1]);
                     return l < 0.2 ? p : [(p[0] + q[0]) / l, (p[1] + q[1]) / l];
                   };
+                  // (The slope's last piece's far end, to close if no piece carries on from it: see below.)
+                  let capNext: (() => void) | null = null, capEnd: number[] | null = null;
                   for (let v = a; v < b; v++) {
                     const mm = mk(of2[v])!;
                     let [ax, az] = Q2[v], [bx, bz] = Q2[v + 1];
@@ -14710,8 +14712,45 @@ export async function buildPasirRisCourse(
                           for (let i = 1; i + 1 < pts.length; i++) faceUp(sol, s0, s0 + i, s0 + i + 1);
                         }
                       }
+                      // (Its side closed where the slope stops, from its top
+                      // at the edge down to the face's foot and out to its
+                      // own: open, from the bank below where the ground
+                      // falls away past the slope's end, the face stood out
+                      // of the grass as a grey fin, -1669.2,-893.7
+                      // (reviewer's low view, 1 Jan). Grass, seen from
+                      // either side. Each end closed only where no piece
+                      // carries on from it.)
+                      const capAt = (e: number[], et: number, fe: number, i: number) => () => {
+                        const fx = vp[i * 6 + 3], fy = vp[i * 6 + 4], fz = vp[i * 6 + 5];
+                        if (!(et - Math.max(fe, fy) >= 0.02) || !Number.isFinite(fx + fz + fe)) return;
+                        // (Only where the ground past the end, 0.3 m on along
+                        // the edge, lies 0.3 m or more under it, as where the
+                        // face stops over a fall: elsewhere the ground there is
+                        // near the edge and the slope's end stands into it.)
+                        const ux = q[0] - p[0], uz = q[2] - p[2], ul = Math.hypot(ux, uz) || 1, sg = i ? 0.3 : -0.3;
+                        if (!(et - heightAt(e[0] + (ux / ul) * sg, e[2] + (uz / ul) * sg) >= 0.3)) return;
+                        const g0 = verge.pos.length / 3;
+                        verge.pos.push(e[0], et, e[2], e[0], fe, e[2], fx, fy, fz);
+                        for (let c = 0; c < 3; c++) {
+                          const cx = c < 2 ? e[0] : fx, cz = c < 2 ? e[2] : fz;
+                          lawnColour(cx, cz, vergeCol);
+                          const sh = 0.9 + 0.2 * valueNoise(cx / 3.3, cz / 3.3, SEED + 11);
+                          verge.col.push(vergeCol.r * sh, vergeCol.g * sh, vergeCol.b * sh);
+                          // (Its grain along it and up it: by x and z alone, upright, the grass's streaked.)
+                          verge.uv.push((cx + cz) / DETAIL_M, (c === 0 ? et : c === 1 ? fe : fy) / DETAIL_M);
+                          verge.nrm.push(0, 1, 0);
+                        }
+                        verge.idx.push(g0, g0 + 1, g0 + 2, g0, g0 + 2, g0 + 1);
+                      };
+                      const plain = !polys.some((g) => g.k);
+                      const joins = !!capEnd && Math.abs(capEnd[0] - p[0]) < 1e-4 && Math.abs(capEnd[2] - p[2]) < 1e-4;
+                      if (!joins) capNext?.();
+                      if (!joins && plain && !(v === a && t === 0 && sa > 0)) capAt(p, tp, fp, 0)();
+                      capNext = plain && !(v === b - 1 && t === n - 1 && sb > 0) ? capAt(q, tq, fq, 1) : null;
+                      capEnd = q;
                     }
                   }
+                  capNext?.();
                 });
               yield;
               // (Round an island's point between two roads at different
