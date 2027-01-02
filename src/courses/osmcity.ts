@@ -14729,6 +14729,14 @@ export async function buildPasirRisCourse(
                         // near the edge and the slope's end stands into it.)
                         const ux = q[0] - p[0], uz = q[2] - p[2], ul = Math.hypot(ux, uz) || 1, sg = i ? 0.3 : -0.3;
                         if (!(et - heightAt(e[0] + (ux / ul) * sg, e[2] + (uz / ul) * sg) >= 0.3)) return;
+                        // (Lit as the upright side it is, facing on along the
+                        // edge: lit as if flat, the sun's shadow test took it
+                        // for ground and speckled it dark, -1670.5,-891
+                        // (reviewer, 2 Jan).)
+                        const ax = fx - e[0], az = fz - e[2], by = fe - et;
+                        let cnx = az * by, cnz = -ax * by;
+                        if (cnx * ux * sg + cnz * uz * sg < 0) (cnx = -cnx), (cnz = -cnz);
+                        const cnl = Math.hypot(cnx, cnz) || 1;
                         const g0 = verge.pos.length / 3;
                         verge.pos.push(e[0], et, e[2], e[0], fe, e[2], fx, fy, fz);
                         for (let c = 0; c < 3; c++) {
@@ -14738,7 +14746,7 @@ export async function buildPasirRisCourse(
                           verge.col.push(vergeCol.r * sh, vergeCol.g * sh, vergeCol.b * sh);
                           // (Its grain along it and up it: by x and z alone, upright, the grass's streaked.)
                           verge.uv.push((cx + cz) / DETAIL_M, (c === 0 ? et : c === 1 ? fe : fy) / DETAIL_M);
-                          verge.nrm.push(0, 1, 0);
+                          verge.nrm.push(cnx / cnl, 0, cnz / cnl);
                         }
                         verge.idx.push(g0, g0 + 1, g0 + 2, g0, g0 + 2, g0 + 1);
                       };
