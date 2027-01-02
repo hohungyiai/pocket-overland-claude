@@ -12275,10 +12275,24 @@ export async function buildPasirRisCourse(
               continue;
             }
             const L = Math.hypot(ex - ax, ez - az), m = Math.max(1, Math.ceil(L * 4));
-            for (let t = 0; t <= m; t++) {
-              const x = lerp(ax, ex, t / m), z = lerp(az, ez, t / m);
+            const at = (t: number) => {
+              const x = lerp(ax, ex, t), z = lerp(az, ez, t);
               const xa = Math.floor(x - 0.002) * 100003, xb = Math.floor(x + 0.002) * 100003, za = Math.floor(z - 0.002), zb = Math.floor(z + 0.002);
               hit.add(xa + za), hit.add(xa + zb), hit.add(xb + za), hit.add(xb + zb);
+            };
+            for (let t = 0; t <= m; t++) at(t / m);
+            // (And where it crosses each line of the grid, and between
+            // crossings: stepped a quarter metre at a time, a side that
+            // clipped a square's corner for less than that missed it, and
+            // the square, its middle outside, was left out whole: a notch
+            // 9 by 12 cm in the lawn by a rounded kerb, -508.0,58.95.)
+            const ts = [0, 1];
+            for (let g = Math.ceil(Math.min(ax, ex)); g <= Math.floor(Math.max(ax, ex)); g++) if (ex !== ax) ts.push((g - ax) / (ex - ax));
+            for (let g = Math.ceil(Math.min(az, ez)); g <= Math.floor(Math.max(az, ez)); g++) if (ez !== az) ts.push((g - az) / (ez - az));
+            ts.sort((u, v) => u - v);
+            for (let q = 0; q < ts.length; q++) {
+              at(ts[q]);
+              if (q + 1 < ts.length) at((ts[q] + ts[q + 1]) / 2);
             }
           }
         // (Whether a square no edge crosses is in: by its row's crossings
