@@ -44,7 +44,7 @@ function oneCourse() {
   for (const id of RETIRED) if (!new RegExp(`${id}: '${MAIN_COURSE}'`).test(save)) bad.push(`save.ts: saves on retired ${id} do not move to ${MAIN_COURSE}`);
   return bad;
 }
-const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js', 'finish.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'], 'retired.js': ['retired-points.js'], 'smooth.js': ['seams.js', 'finish.js', 'outline.js'] };
+const DEPS = { 'fuel.js': ['bot.js'], 'edges.js': ['finish.js'], 'crossings.js': ['finish.js'], 'paths.js': ['finish.js'], 'verge.js': ['finish.js'], 'marks.js': ['finish.js', 'edges.js'], 'drive.js': ['seams.js'], 'ride.js': ['seams.js'], 'lanes.js': ['seams.js'], 'gores.js': ['seams.js', 'finish.js'], 'routes.js': ['bot.js'], 'walk.js': ['bot.js'], 'outline.js': ['finish.js'], 'watertight.js': ['finish.js'], 'retired.js': ['retired-points.js'], 'smooth.js': ['seams.js', 'finish.js', 'outline.js'] };
 const CHECKS = [
   // [name, file, function, limit on the worst sample (m), known spots]
   // A check with known spots passes while it finds no more than that many:
@@ -263,6 +263,8 @@ const CHECKS = [
   ['With an empty tank the car still climbs the steepest slip road, at a crawl', 'fuel.js', '__checkFuelCrawl', 0],
   // Garages (garage.ts).
   ['Every garage bay lies wholly on a road, clear overhead and paved on its approach, and a car in it is offered the garage', 'garage.js', '__checkGarageBay', 0],
+  // (Added last, so that every check above keeps its shard.)
+  ['The grass eased up to a kerbless road edge never folds over itself', 'verge.js', '__checkVergeFolds', 0],
 ];
 
 (async () => {
