@@ -9167,10 +9167,21 @@ export async function buildPasirRisCourse(
     });
     return k;
   };
-  const roundCorners = (r: Path64, cuts: Path64[], under = 0, kerbed?: (x: number, z: number) => boolean) => {
+  const roundCorners = (r: Path64, cuts: Path64[], under = 0, kerbed?: (x: number, z: number) => boolean, keepFine = false) => {
     const N = r.length;
     if (N < 3) return;
     const out: Path64[number][] = [];
+    // (The ring's points as worked out before they were rounded to the
+    // millimetre (see easeToTips), carried on past a round: dropped, every
+    // point of the ring fell back to the millimetre for one corner rounded,
+    // and the lawn's edge moved 1 mm far from any corner, -2365,1861.)
+    // (And a round's own points as worked out: rounded, its first point
+    // stood up to half a millimetre off the side it starts along, and where
+    // that side crosses a metre line, far back along it, the lawn's edge
+    // moved too.)
+    const F1 = keepFine ? fineOf.get(r) : undefined;
+    const F0 = keepFine ? (F1 && F1.length === N ? F1 : r.map((q): [number, number] => [q.x, q.y])) : undefined;
+    const fine: [number, number][] | null = F0 ? [] : null;
     for (let i = 0; i < N; i++) {
       const a = r[(i - 1 + N) % N], b = r[i], c = r[(i + 1) % N];
       const ux = b.x - a.x, uy = b.y - a.y, wx = c.x - b.x, wy = c.y - b.y;
@@ -9182,6 +9193,7 @@ export async function buildPasirRisCourse(
       // a point, a kink 1.3 m from the point at 46.7,800.5.)
       if (t <= Math.PI / 4 || la < 0.3 * OUT_S || lc < 0.3 * OUT_S) {
         out.push(b);
+        fine?.push(F0![i]);
         continue;
       }
       // (Nor a corner with no kerb round it, only a drive's or a lane's
@@ -9190,6 +9202,7 @@ export async function buildPasirRisCourse(
       // the round, 1532.2,-262.5.)
       if (kerbed && !kerbed(b.x / OUT_S, b.y / OUT_S)) {
         out.push(b);
+        fine?.push(F0![i]);
         continue;
       }
       const T = Math.min(0.45 * la, 0.45 * lc, OUT_S);
@@ -9203,6 +9216,7 @@ export async function buildPasirRisCourse(
         const u = q / n;
         const P = new Point64(Math.round((1 - u) * (1 - u) * p0x + 2 * u * (1 - u) * b.x + u * u * p2x), Math.round((1 - u) * (1 - u) * p0y + 2 * u * (1 - u) * b.y + u * u * p2y));
         out.push(P);
+        fine?.push([(1 - u) * (1 - u) * p0x + 2 * u * (1 - u) * b.x + u * u * p2x, (1 - u) * (1 - u) * p0y + 2 * u * (1 - u) * b.y + u * u * p2y]);
         piece.push(new Point64(P.x, P.y));
       }
       if (under > 0) {
@@ -9229,6 +9243,7 @@ export async function buildPasirRisCourse(
     }
     r.length = 0;
     r.push(...out);
+    if (fine) fineOf.set(r, fine);
   };
   const roundTips = (r: Path64, cuts: Path64[]) => {
     const TIP = (100 * Math.PI) / 180;
@@ -9599,7 +9614,7 @@ export async function buildPasirRisCourse(
       // trial map's island corners, 31 Dec.)
       if (Clipper.area(r) < 0) {
         if (r.length > 6) roundCorners(r, cuts);
-      } else if (CORNERS_OUT) roundCorners(r, cuts, 0.25 * OUT_S, cornerKerbed);
+      } else if (CORNERS_OUT) roundCorners(r, cuts, 0.25 * OUT_S, cornerKerbed, true);
       // (Nor a sliver, paved or not, where two pieces of paving all but
       // meet: under 0.6 m wide on average, area against length round.)
       let round = 0;
