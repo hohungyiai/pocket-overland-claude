@@ -14836,11 +14836,13 @@ export async function buildPasirRisCourse(
                 const hs: number[] = [];
                 const t0 = drawnTopAt(mm, x, z, undefined, true);
                 if (t0 === t0) hs.push(t0);
-                let strips = 0, sTop = t0 === t0 ? t0 : -Infinity;
+                // (Its own road's strip, near its height, or with none of its own the height drawn on its own level: see below.)
+                const own = yLin ?? (hY[k] === hY[k] ? hY[k] : t0);
+                let strips = 0, sTop = t0 === t0 && Math.abs(t0 - own) < 0.1 ? t0 : -Infinity;
                 roads.each(x, z, 12, (o, seg, u, d) => {
                   if (JX.internal[o] || !outlined[o] || d > drawnHalf(o, seg, u) + 0.4) return;
                   const h = stripTop(o, x, z, seg - 1, seg + 1);
-                  if (stripOut < 0.001 && h === h) hs.push(h), strips++, (sTop = Math.max(sTop, h));
+                  if (stripOut < 0.001 && h === h) hs.push(h), strips++, Math.abs(h - own) < 0.1 && (sTop = Math.max(sTop, h));
                 });
                 // (And the outline's own fills, of every level: in front of
                 // the TPE's nose a fill paves between the two roads' ends.)
@@ -14887,7 +14889,9 @@ export async function buildPasirRisCourse(
                 // every corner of it on a strip's height 2 cm up, crossed over
                 // the paving alone and stood 4.5 cm over it, -1020.4,2297.3
                 // and (a strip's height found 0.4 m on past its drawn edge)
-                // -996.7,2514.1. So 3.5 cm over the paving.)
+                // -996.7,2514.1. So 3.5 cm over the paving. The strip its
+                // own, within 0.1 m of its height: a higher road's beside
+                // it lifted it 0.45 m over the deck, 1586.3,844.9.)
                 if (cutY.has(k) && sTop > -Infinity && !drapedPadAt(x, z, 0.25) && cutWedgeNear(x, z, 0.16)) return sTop - 0.01;
                 // (A flat road's line goes on as it was, but there.)
                 if (mm.flat) return NaN;
