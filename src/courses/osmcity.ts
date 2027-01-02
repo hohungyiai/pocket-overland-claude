@@ -9167,7 +9167,7 @@ export async function buildPasirRisCourse(
     });
     return k;
   };
-  const roundCorners = (r: Path64, cuts: Path64[], under = 0, kerbed?: (x: number, z: number) => boolean, keepFine = false) => {
+  const roundCorners = (r: Path64, cuts: Path64[], under = 0, kerbed?: (x: number, z: number) => boolean, keepFine = false, steps?: (x: number, z: number) => number) => {
     const N = r.length;
     if (N < 3) return;
     const out: Path64[number][] = [];
@@ -9208,6 +9208,30 @@ export async function buildPasirRisCourse(
       const T = Math.min(0.45 * la, 0.45 * lc, OUT_S);
       const n = Math.max(2, Math.ceil(t / ((10 * Math.PI) / 180)));
       const p0x = b.x - (ux / la) * T, p0y = b.y - (uy / la) * T, p2x = b.x + (wx / lc) * T, p2y = b.y + (wy / lc) * T;
+      // (Nor a corner whose round would cross from one paving's height to
+      // another's, two pieces laid a few centimetres apart: asked every 5
+      // cm along the curve, a step of over 3 cm. Rounded, the curve's
+      // points stood over 0.3 m from a raised joint's paving and took the
+      // slip road's strip beside it, 10 cm lower, and the kerb dipped 3.4
+      // cm in 3 mm where the round began, the grass stood in a crease of
+      // 41 deg and the kerb's face showed over it, -3024.6,-1936.0; square
+      // as today, its kerb runs level.)
+      if (steps) {
+        const m = Math.max(2, Math.ceil((2 * T) / (0.05 * OUT_S)));
+        let prev = NaN, jump = false;
+        for (let q = 0; q <= m && !jump; q++) {
+          const u = q / m;
+          const y = steps(((1 - u) * (1 - u) * p0x + 2 * u * (1 - u) * b.x + u * u * p2x) / OUT_S, ((1 - u) * (1 - u) * p0y + 2 * u * (1 - u) * b.y + u * u * p2y) / OUT_S);
+          if (q > 0 && (y === y) !== (prev === prev)) jump = true;
+          else if (q > 0 && y === y && Math.abs(y - prev) > 0.03) jump = true;
+          prev = y;
+        }
+        if (jump) {
+          out.push(b);
+          fine?.push(F0![i]);
+          continue;
+        }
+      }
       // (The ground between the curve and the corner it cuts off, paved:
       // left out, the ground showed along it, a green line where E85's
       // spike had been, -798.9,1028.6.)
@@ -9614,7 +9638,7 @@ export async function buildPasirRisCourse(
       // trial map's island corners, 31 Dec.)
       if (Clipper.area(r) < 0) {
         if (r.length > 6) roundCorners(r, cuts);
-      } else if (CORNERS_OUT) roundCorners(r, cuts, 0.25 * OUT_S, cornerKerbed, true);
+      } else if (CORNERS_OUT) roundCorners(r, cuts, 0.25 * OUT_S, cornerKerbed, true, (x, z) => outlineY(x, z, nearRoads(x, z), lvl));
       // (Nor a sliver, paved or not, where two pieces of paving all but
       // meet: under 0.6 m wide on average, area against length round.)
       let round = 0;
