@@ -14688,9 +14688,19 @@ export async function buildPasirRisCourse(
                         return [(d[0] * nv[k]) / l, 1 / l, (d[1] * nv[k]) / l];
                       };
                       const np = lit(0, dp), nq = lit(1, dq);
-                      let polys: { pts: number[][]; k: string | null }[] = [
-                        { pts: [[...vp.slice(0, 3), ...np], [...vp.slice(3, 6), ...np], [...vp.slice(9, 12), ...nq], [...vp.slice(6, 9), ...nq]], k: null },
-                      ];
+                      const piece = [[...vp.slice(0, 3), ...np], [...vp.slice(3, 6), ...np], [...vp.slice(9, 12), ...nq], [...vp.slice(6, 9), ...nq]];
+                      // (Where the edge turns in toward the slope, the foot
+                      // out between two pieces lies back past the next foot
+                      // along: the piece by the turn crossed itself, folded
+                      // 1-2 cm at the cycle path's ramp, -614.0,674.7 and
+                      // -748.4,95.9. Its two feet there are one, the turn's.)
+                      if ((vp[9] - vp[3]) * (q[0] - p[0]) + (vp[11] - vp[5]) * (q[2] - p[2]) < 0) {
+                        const mp = dp !== own, mq = dq !== own;
+                        if (mq && !mp) piece.splice(1, 1);
+                        else if (mp && !mq) piece.splice(2, 1);
+                        else piece.splice(1, 2, piece[1].map((c, j) => (c + piece[2][j]) / 2));
+                      }
+                      let polys: { pts: number[][]; k: string | null }[] = [{ pts: piece, k: null }];
                       const pr = pathIdx.nearest(mx, mz, 4);
                       if (pr && pr.d < PHALF[pr.line] + 1.5) {
                         const pl = paths[pr.line].pts, a = pl[pr.seg], b = pl[(pr.seg + 1) % pl.length];
