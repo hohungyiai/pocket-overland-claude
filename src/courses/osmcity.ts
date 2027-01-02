@@ -12281,11 +12281,15 @@ export async function buildPasirRisCourse(
               hit.add(xa + za), hit.add(xa + zb), hit.add(xb + za), hit.add(xb + zb);
             };
             for (let t = 0; t <= m; t++) at(t / m);
-            // (And where it crosses each line of the grid, and between
-            // crossings: stepped a quarter metre at a time, a side that
-            // clipped a square's corner for less than that missed it, and
-            // the square, its middle outside, was left out whole: a notch
-            // 9 by 12 cm in the lawn by a rounded kerb, -508.0,58.95.)
+            // (And, by a corner roundCorners rounded, where it crosses each
+            // line of the grid and between crossings: stepped a quarter
+            // metre at a time, the side running on from the round clipped a
+            // square's corner for less than that and missed it, and the
+            // square, its middle outside, was left out whole: a notch 9 by
+            // 12 cm in the lawn by a rounded kerb, -508.0,58.95. Only there:
+            // everywhere, the lawn changed in 770 tiles of the whole map,
+            // its own change.)
+            if (!cutCornerNear(ax, az, 1.5) && !cutCornerNear(ex, ez, 1.5)) continue;
             const ts = [0, 1];
             for (let g = Math.ceil(Math.min(ax, ex)); g <= Math.floor(Math.max(ax, ex)); g++) if (ex !== ax) ts.push((g - ax) / (ex - ax));
             for (let g = Math.ceil(Math.min(az, ez)); g <= Math.floor(Math.max(az, ez)); g++) if (ez !== az) ts.push((g - az) / (ez - az));
