@@ -9138,6 +9138,27 @@ export async function buildPasirRisCourse(
       for (let j = Math.floor((z - r) / 4); j <= Math.floor((z + r) / 4); j++) for (const [cx, cz] of cutCorners.get(i * 100003 + j) ?? []) if (Math.hypot(cx - x, cz - z) < r) return true;
     return false;
   };
+  /** Each cut corner's own paving (roundCorners' piece), by 4 m square as cutCorners. */
+  const cutWedges = new Map<number, XZ[][]>();
+  /** Is (x, z) on a cut corner's own paving, or within r of it? */
+  const cutWedgeNear = (x: number, z: number, r: number) => {
+    for (let i = Math.floor((x - r - 2) / 4); i <= Math.floor((x + r + 2) / 4); i++)
+      for (let j = Math.floor((z - r - 2) / 4); j <= Math.floor((z + r + 2) / 4); j++)
+        for (const w of cutWedges.get(i * 100003 + j) ?? []) {
+          let inside = false;
+          for (let a = 0, b = w.length - 1; a < w.length; b = a++) {
+            const [ax, az] = w[a], [bx, bz] = w[b];
+            if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+            if (r > 0) {
+              const ex = bx - ax, ez = bz - az, L = ex * ex + ez * ez || 1;
+              const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L));
+              if (Math.hypot(ax + ex * t - x, az + ez * t - z) < r) return true;
+            }
+          }
+          if (inside) return true;
+        }
+    return false;
+  };
   /** (Is there a kerbed road's edge within 2 m of (x, z): see roundCorners.) */
   const cornerKerbed = (x: number, z: number) => {
     let k = false;
@@ -9203,6 +9224,8 @@ export async function buildPasirRisCourse(
       cuts.push(piece);
       const cx = b.x / OUT_S, cz = b.y / OUT_S, ck = Math.floor(cx / 4) * 100003 + Math.floor(cz / 4);
       (cutCorners.get(ck) ?? cutCorners.set(ck, []).get(ck)!).push([cx, cz]);
+      // (And its paving, the round and on under the road: where no road's strip is drawn over it, paving alone.)
+      (cutWedges.get(ck) ?? cutWedges.set(ck, []).get(ck)!).push(piece.map((P) => [P.x / OUT_S, P.y / OUT_S] as XZ));
     }
     r.length = 0;
     r.push(...out);
@@ -14813,11 +14836,11 @@ export async function buildPasirRisCourse(
                 const hs: number[] = [];
                 const t0 = drawnTopAt(mm, x, z, undefined, true);
                 if (t0 === t0) hs.push(t0);
-                let strips = 0;
+                let strips = 0, sTop = t0 === t0 ? t0 : -Infinity;
                 roads.each(x, z, 12, (o, seg, u, d) => {
                   if (JX.internal[o] || !outlined[o] || d > drawnHalf(o, seg, u) + 0.4) return;
                   const h = stripTop(o, x, z, seg - 1, seg + 1);
-                  if (stripOut < 0.001 && h === h) hs.push(h), strips++;
+                  if (stripOut < 0.001 && h === h) hs.push(h), strips++, (sTop = Math.max(sTop, h));
                 });
                 // (And the outline's own fills, of every level: in front of
                 // the TPE's nose a fill paves between the two roads' ends.)
@@ -14851,7 +14874,21 @@ export async function buildPasirRisCourse(
                 if (cutY.has(k) && !(t0 === t0) && !strips && !drapedPadAt(x, z, 0.25)) {
                   const f = hs.filter((h) => h < (yLin ?? hY[k]) && h > (yLin ?? hY[k]) - 0.04);
                   if (f.length) return Math.max(...f);
+                  // (With no height of its own there, on the corner's own
+                  // paving: laid on the ground, it stood 4.5 cm over it,
+                  // 3031.8,-740.7.)
+                  const y0 = yLin ?? hY[k];
+                  if (!(y0 === y0) && hs.length && cutWedgeNear(x, z, 0)) return Math.max(...hs);
                 }
+                // (And over that corner's paving, or within the line's width
+                // of it, where a strip's height is found: 1 cm over the strip,
+                // not 2. The strips still end square at the old corner, the
+                // corner's paving round it 2.5 cm under them, and the line,
+                // every corner of it on a strip's height 2 cm up, crossed over
+                // the paving alone and stood 4.5 cm over it, -1020.4,2297.3
+                // and (a strip's height found 0.4 m on past its drawn edge)
+                // -996.7,2514.1. So 3.5 cm over the paving.)
+                if (cutY.has(k) && sTop > -Infinity && !drapedPadAt(x, z, 0.25) && cutWedgeNear(x, z, 0.16)) return sTop - 0.01;
                 // (A flat road's line goes on as it was, but there.)
                 if (mm.flat) return NaN;
                 const near = hs.filter((h) => Math.abs(h - hY[k]) < 0.35);
